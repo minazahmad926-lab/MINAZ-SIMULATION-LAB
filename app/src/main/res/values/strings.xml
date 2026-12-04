@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">Minaz Sim Lab</string>
+    <string name="auth_title">Minaz Simulation Lab</string>
+    <string name="auth_subtitle">Autonomous 3D NPC Research · Hybrid AI · Five-Memory Architecture</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="sign_out">Sign Out</string>
+    <string name="cd_lab_banner">Minaz Simulation Laboratory 3D holographic research chamber</string>
+    <string name="cd_lab_emblem">Minaz Simulation Lab geometric emblem</string>
+    <string name="kill_switch_halt">EMERGENCY HALT</string>
+    <string name="kill_switch_resume">RESUME SIM</string>
+    <string name="halted_banner">OWNER EMERGENCY HALT ACTIVE — SIMULATION &amp; SANDBOX FROZEN</string>
+</resources>

@@ -1,0 +1,6 @@
+{
+  "name": "Minaz Sim Lab",
+  "description": "3D NPC simulation lab with Hybrid AI, Five-Memory persistence, sandboxed self-modification, and owner security controls.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

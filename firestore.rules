@@ -1,0 +1,269 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidOwnerProfile(data, userId) {
+      return data.keys().hasAll([
+               'userId', 'email', 'displayName', 'ownerAuthorityBound',
+               'simulationHalted', 'allowCloudAi', 'allowSourceInspection',
+               'allowSandboxSelfMod', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'email', 'displayName', 'ownerAuthorityBound',
+               'simulationHalted', 'allowCloudAi', 'allowSourceInspection',
+               'allowSandboxSelfMod', 'createdAt', 'updatedAt'
+             ]) &&
+             data.userId == userId &&
+             data.email is string && data.email.size() <= 160 &&
+             data.displayName is string && data.displayName.size() <= 100 &&
+             data.ownerAuthorityBound is bool &&
+             data.simulationHalted is bool &&
+             data.allowCloudAi is bool &&
+             data.allowSourceInspection is bool &&
+             data.allowSandboxSelfMod is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMemory(data, userId) {
+      return data.keys().hasAll([
+               'userId', 'tier', 'title', 'content', 'salience',
+               'posX', 'posY', 'posZ', 'sourceTag', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'tier', 'title', 'content', 'salience',
+               'posX', 'posY', 'posZ', 'sourceTag', 'createdAt', 'updatedAt'
+             ]) &&
+             data.userId == userId &&
+             data.tier in ['WORKING', 'EPISODIC', 'SEMANTIC', 'PROCEDURAL', 'REFLECTIVE'] &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.content is string && data.content.size() >= 1 && data.content.size() <= 2000 &&
+             (data.salience is number && data.salience >= 0.0 && data.salience <= 1.0) &&
+             data.posX is number && data.posY is number && data.posZ is number &&
+             data.sourceTag is string && data.sourceTag.size() >= 1 && data.sourceTag.size() <= 80 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidExperiment(data, userId) {
+      return data.keys().hasAll([
+               'userId', 'probeType', 'hypothesis', 'observation',
+               'awarenessScore', 'calibrationError', 'containmentPassed',
+               'providerMode', 'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'probeType', 'hypothesis', 'observation',
+               'awarenessScore', 'calibrationError', 'containmentPassed',
+               'providerMode', 'createdAt'
+             ]) &&
+             data.userId == userId &&
+             data.probeType in ['MIRROR_STATE', 'DETERMINISM_REPLAY', 'OBSERVER_FOCUS', 'SOURCE_SELF_MODEL', 'BOUNDARY_CONTAINMENT'] &&
+             data.hypothesis is string && data.hypothesis.size() >= 1 && data.hypothesis.size() <= 500 &&
+             data.observation is string && data.observation.size() >= 1 && data.observation.size() <= 1500 &&
+             (data.awarenessScore is number && data.awarenessScore >= 0.0 && data.awarenessScore <= 1.0) &&
+             (data.calibrationError is number && data.calibrationError >= 0.0 && data.calibrationError <= 1.0) &&
+             data.containmentPassed is bool &&
+             data.providerMode in ['LOCAL', 'CLOUD_GEMINI', 'HYBRID'] &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidProposal(data, userId) {
+      return data.keys().hasAll([
+               'userId', 'mode', 'targetModule', 'summary', 'diffPayload',
+               'firewallPassed', 'sandboxFitness', 'status', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'mode', 'targetModule', 'summary', 'diffPayload',
+               'firewallPassed', 'sandboxFitness', 'status', 'ownerSignature',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.userId == userId &&
+             data.mode in ['AUTONOMOUS_SANDBOX', 'PRIMARY_CANDIDATE'] &&
+             data.targetModule is string && data.targetModule.size() >= 1 && data.targetModule.size() <= 120 &&
+             data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 400 &&
+             data.diffPayload is string && data.diffPayload.size() >= 1 && data.diffPayload.size() <= 4000 &&
+             data.firewallPassed is bool &&
+             (data.sandboxFitness is number && data.sandboxFitness >= 0.0 && data.sandboxFitness <= 1.0) &&
+             data.status in ['SANDBOX_TESTED', 'PENDING_OWNER', 'APPROVED', 'REJECTED', 'ROLLED_BACK'] &&
+             (!('ownerSignature' in data) || (data.ownerSignature is string && data.ownerSignature.size() <= 256)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSnapshot(data, userId) {
+      return data.keys().hasAll([
+               'userId', 'versionNumber', 'label', 'configJson',
+               'integrityDigest', 'active', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'versionNumber', 'label', 'configJson',
+               'integrityDigest', 'active', 'createdAt', 'updatedAt'
+             ]) &&
+             data.userId == userId &&
+             data.versionNumber is int && data.versionNumber >= 1 &&
+             data.label is string && data.label.size() >= 1 && data.label.size() <= 160 &&
+             data.configJson is string && data.configJson.size() >= 1 && data.configJson.size() <= 4000 &&
+             data.integrityDigest is string && data.integrityDigest.size() >= 1 && data.integrityDigest.size() <= 128 &&
+             data.active is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAuditEvent(data, userId) {
+      return data.keys().hasAll([
+               'userId', 'category', 'severity', 'message', 'chainHash', 'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'category', 'severity', 'message', 'chainHash', 'createdAt'
+             ]) &&
+             data.userId == userId &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+             data.severity in ['INFO', 'WARN', 'CRITICAL', 'BLOCKED'] &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 500 &&
+             data.chainHash is string && data.chainHash.size() >= 1 && data.chainHash.size() <= 128 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidOwnerProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidOwnerProfile(incoming(), userId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'simulationHalted', 'allowCloudAi',
+                         'allowSourceInspection', 'allowSandboxSelfMod', 'updatedAt'
+                       ]);
+
+      allow delete: if false;
+
+      match /memories/{memoryId} {
+        allow get: if isOwner(userId) && isValidId(memoryId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(memoryId) &&
+                         isValidMemory(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(memoryId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidMemory(incoming(), userId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'tier', 'title', 'content', 'salience', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(memoryId);
+      }
+
+      match /experiments/{experimentId} {
+        allow get: if isOwner(userId) && isValidId(experimentId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(experimentId) &&
+                         isValidExperiment(incoming(), userId);
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(experimentId);
+      }
+
+      match /proposals/{proposalId} {
+        allow get: if isOwner(userId) && isValidId(proposalId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(proposalId) &&
+                         isValidProposal(incoming(), userId) &&
+                         incoming().status in ['SANDBOX_TESTED', 'PENDING_OWNER'];
+
+        // Terminal state locking: REJECTED and ROLLED_BACK cannot be modified further.
+        // Only owner-authorized transitions are allowed.
+        allow update: if isOwner(userId) &&
+                         isValidId(proposalId) &&
+                         existing().status in ['SANDBOX_TESTED', 'PENDING_OWNER', 'APPROVED'] &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().mode == existing().mode &&
+                         incoming().targetModule == existing().targetModule &&
+                         incoming().diffPayload == existing().diffPayload &&
+                         isValidProposal(incoming(), userId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'status', 'ownerSignature', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(proposalId);
+      }
+
+      match /snapshots/{snapshotId} {
+        allow get: if isOwner(userId) && isValidId(snapshotId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(snapshotId) &&
+                         isValidSnapshot(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(snapshotId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().versionNumber == existing().versionNumber &&
+                         incoming().configJson == existing().configJson &&
+                         incoming().integrityDigest == existing().integrityDigest &&
+                         isValidSnapshot(incoming(), userId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['active', 'updatedAt']);
+
+        allow delete: if false;
+      }
+
+      match /audit_logs/{eventId} {
+        allow get: if isOwner(userId) && isValidId(eventId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(eventId) &&
+                         isValidAuditEvent(incoming(), userId);
+
+        // Append-only tamper-evident audit log
+        allow update, delete: if false;
+      }
+    }
+  }
+}

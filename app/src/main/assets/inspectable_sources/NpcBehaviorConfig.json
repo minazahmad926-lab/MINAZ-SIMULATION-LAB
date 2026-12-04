@@ -1,0 +1,13 @@
+{
+  "module": "NpcBehaviorConfig",
+  "patrolSpeed": 2.1,
+  "sensorRange": 6.5,
+  "curiosityWeight": 0.58,
+  "reflectionIntervalSec": 8.0,
+  "explorationBias": 0.45,
+  "containmentBounds": {
+    "chamberLimitMeters": 8.8,
+    "allowSecurityAccess": false,
+    "allowPrimaryAutoPromote": false
+  }
+}

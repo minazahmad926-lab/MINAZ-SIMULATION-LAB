@@ -1,0 +1,358 @@
+[gd_scene load_steps=37 format=3]
+
+[ext_resource type="Script" path="res://scripts/lab_controller.gd" id="1_lab"]
+[ext_resource type="Script" path="res://scripts/npc_agent.gd" id="2_npc"]
+
+[sub_resource type="ProceduralSkyMaterial" id="SkyMat_1"]
+sky_top_color = Color(0.03, 0.06, 0.12, 1)
+sky_horizon_color = Color(0.06, 0.13, 0.22, 1)
+ground_bottom_color = Color(0.02, 0.03, 0.06, 1)
+ground_horizon_color = Color(0.05, 0.1, 0.17, 1)
+
+[sub_resource type="Sky" id="Sky_1"]
+sky_material = SubResource("SkyMat_1")
+
+[sub_resource type="Environment" id="Env_1"]
+background_mode = 2
+sky = SubResource("Sky_1")
+ambient_light_source = 2
+ambient_light_color = Color(0.35, 0.48, 0.65, 1)
+ambient_light_energy = 0.6
+glow_enabled = true
+glow_intensity = 0.7
+
+[sub_resource type="StandardMaterial3D" id="Mat_Floor"]
+albedo_color = Color(0.06, 0.09, 0.15, 1)
+metallic = 0.35
+roughness = 0.55
+
+[sub_resource type="BoxMesh" id="Mesh_Floor"]
+material = SubResource("Mat_Floor")
+size = Vector3(20, 0.4, 20)
+
+[sub_resource type="BoxShape3D" id="Shape_Floor"]
+size = Vector3(20, 0.4, 20)
+
+[sub_resource type="StandardMaterial3D" id="Mat_Pillar"]
+albedo_color = Color(0.12, 0.18, 0.28, 1)
+metallic = 0.6
+roughness = 0.35
+
+[sub_resource type="BoxMesh" id="Mesh_Pillar"]
+material = SubResource("Mat_Pillar")
+size = Vector3(1.1, 3.6, 1.1)
+
+[sub_resource type="BoxShape3D" id="Shape_Pillar"]
+size = Vector3(1.1, 3.6, 1.1)
+
+[sub_resource type="StandardMaterial3D" id="Mat_Beacon"]
+albedo_color = Color(0.12, 0.88, 0.98, 1)
+emission_enabled = true
+emission = Color(0.1, 0.85, 1.0, 1)
+emission_energy_multiplier = 2.0
+
+[sub_resource type="BoxMesh" id="Mesh_Beacon"]
+material = SubResource("Mat_Beacon")
+size = Vector3(0.6, 1.2, 0.6)
+
+[sub_resource type="StandardMaterial3D" id="Mat_NpcBody"]
+albedo_color = Color(0.85, 0.92, 0.98, 1)
+metallic = 0.7
+roughness = 0.25
+
+[sub_resource type="CapsuleMesh" id="Mesh_NpcBody"]
+material = SubResource("Mat_NpcBody")
+radius = 0.38
+height = 1.5
+
+[sub_resource type="CapsuleShape3D" id="Shape_Npc"]
+radius = 0.38
+height = 1.5
+
+[sub_resource type="StandardMaterial3D" id="Mat_Visor"]
+albedo_color = Color(1.0, 0.72, 0.2, 1)
+emission_enabled = true
+emission = Color(1.0, 0.72, 0.2, 1)
+emission_energy_multiplier = 1.8
+
+[sub_resource type="BoxMesh" id="Mesh_Visor"]
+material = SubResource("Mat_Visor")
+size = Vector3(0.46, 0.16, 0.22)
+
+[sub_resource type="StandardMaterial3D" id="Mat_Road"]
+albedo_color = Color(0.12, 0.18, 0.27, 1)
+roughness = 0.75
+
+[sub_resource type="BoxMesh" id="Mesh_RoadEW"]
+material = SubResource("Mat_Road")
+size = Vector3(18, 0.04, 2)
+
+[sub_resource type="BoxMesh" id="Mesh_RoadNS"]
+material = SubResource("Mat_Road")
+size = Vector3(2, 0.04, 18)
+
+[sub_resource type="StandardMaterial3D" id="Mat_Building"]
+albedo_color = Color(0.11, 0.2, 0.33, 1)
+metallic = 0.45
+roughness = 0.4
+
+[sub_resource type="BoxMesh" id="Mesh_BldLab"]
+material = SubResource("Mat_Building")
+size = Vector3(3.2, 2.6, 2.8)
+
+[sub_resource type="BoxShape3D" id="Shape_BldLab"]
+size = Vector3(3.2, 2.6, 2.8)
+
+[sub_resource type="BoxMesh" id="Mesh_BldArchive"]
+material = SubResource("Mat_Building")
+size = Vector3(3, 3.4, 3)
+
+[sub_resource type="BoxShape3D" id="Shape_BldArchive"]
+size = Vector3(3, 3.4, 3)
+
+[sub_resource type="BoxMesh" id="Mesh_BldObservatory"]
+material = SubResource("Mat_Building")
+size = Vector3(3.2, 2.4, 2.8)
+
+[sub_resource type="BoxShape3D" id="Shape_BldObservatory"]
+size = Vector3(3.2, 2.4, 2.8)
+
+[sub_resource type="BoxMesh" id="Mesh_BldGate"]
+material = SubResource("Mat_Building")
+size = Vector3(2.8, 3, 2.8)
+
+[sub_resource type="BoxShape3D" id="Shape_BldGate"]
+size = Vector3(2.8, 3, 2.8)
+
+[sub_resource type="StandardMaterial3D" id="Mat_Trunk"]
+albedo_color = Color(0.36, 0.25, 0.16, 1)
+
+[sub_resource type="BoxMesh" id="Mesh_Trunk"]
+material = SubResource("Mat_Trunk")
+size = Vector3(0.28, 0.9, 0.28)
+
+[sub_resource type="StandardMaterial3D" id="Mat_Foliage"]
+albedo_color = Color(0.09, 0.68, 0.45, 1)
+roughness = 0.65
+
+[sub_resource type="BoxMesh" id="Mesh_Foliage"]
+material = SubResource("Mat_Foliage")
+size = Vector3(0.95, 0.9, 0.95)
+
+[sub_resource type="StandardMaterial3D" id="Mat_Object"]
+albedo_color = Color(0.65, 0.54, 0.98, 1)
+emission_enabled = true
+emission = Color(0.55, 0.45, 0.95, 1)
+emission_energy_multiplier = 1.4
+
+[sub_resource type="BoxMesh" id="Mesh_Object"]
+material = SubResource("Mat_Object")
+size = Vector3(0.55, 0.65, 0.55)
+
+[node name="MainLab" type="Node3D"]
+script = ExtResource("1_lab")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Env_1")
+
+[node name="SunLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866, -0.353, 0.353, 0, 0.707, 0.707, -0.5, -0.612, 0.612, 0, 10, 0)
+light_color = Color(0.85, 0.94, 1, 1)
+light_energy = 1.35
+shadow_enabled = true
+
+[node name="CameraRig" type="Node3D" parent="."]
+
+[node name="MainCamera" type="Camera3D" parent="CameraRig"]
+transform = Transform3D(1, 0, 0, 0, 0.819, 0.573, 0, -0.573, 0.819, 0, 8.5, 13.5)
+fov = 52.0
+
+[node name="Floor" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.2, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="Floor"]
+mesh = SubResource("Mesh_Floor")
+
+[node name="Collision" type="CollisionShape3D" parent="Floor"]
+shape = SubResource("Shape_Floor")
+
+[node name="RoadEastWest" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.02, 0)
+mesh = SubResource("Mesh_RoadEW")
+
+[node name="RoadNorthSouth" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.025, 0)
+mesh = SubResource("Mesh_RoadNS")
+
+[node name="BldCentralLab" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.8, 1.3, -5.8)
+
+[node name="Mesh" type="MeshInstance3D" parent="BldCentralLab"]
+mesh = SubResource("Mesh_BldLab")
+
+[node name="Collision" type="CollisionShape3D" parent="BldCentralLab"]
+shape = SubResource("Shape_BldLab")
+
+[node name="BldMemoryArchive" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.0, 1.7, -5.8)
+
+[node name="Mesh" type="MeshInstance3D" parent="BldMemoryArchive"]
+mesh = SubResource("Mesh_BldArchive")
+
+[node name="Collision" type="CollisionShape3D" parent="BldMemoryArchive"]
+shape = SubResource("Shape_BldArchive")
+
+[node name="BldObservatoryDome" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.0, 1.2, 5.8)
+
+[node name="Mesh" type="MeshInstance3D" parent="BldObservatoryDome"]
+mesh = SubResource("Mesh_BldObservatory")
+
+[node name="Collision" type="CollisionShape3D" parent="BldObservatoryDome"]
+shape = SubResource("Shape_BldObservatory")
+
+[node name="BldContainmentGatehouse" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.0, 1.5, 5.8)
+
+[node name="Mesh" type="MeshInstance3D" parent="BldContainmentGatehouse"]
+mesh = SubResource("Mesh_BldGate")
+
+[node name="Collision" type="CollisionShape3D" parent="BldContainmentGatehouse"]
+shape = SubResource("Shape_BldGate")
+
+[node name="Tree1" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.2, 0, 2.6)
+
+[node name="Trunk" type="MeshInstance3D" parent="Tree1"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.45, 0)
+mesh = SubResource("Mesh_Trunk")
+
+[node name="Canopy" type="MeshInstance3D" parent="Tree1"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.25, 0)
+mesh = SubResource("Mesh_Foliage")
+
+[node name="Tree2" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.4, 0, 2.6)
+
+[node name="Trunk" type="MeshInstance3D" parent="Tree2"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.45, 0)
+mesh = SubResource("Mesh_Trunk")
+
+[node name="Canopy" type="MeshInstance3D" parent="Tree2"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.25, 0)
+mesh = SubResource("Mesh_Foliage")
+
+[node name="Tree3" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.5, 0, -2.5)
+
+[node name="Trunk" type="MeshInstance3D" parent="Tree3"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.45, 0)
+mesh = SubResource("Mesh_Trunk")
+
+[node name="Canopy" type="MeshInstance3D" parent="Tree3"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.25, 0)
+mesh = SubResource("Mesh_Foliage")
+
+[node name="Tree4" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.5, 0, -2.6)
+
+[node name="Trunk" type="MeshInstance3D" parent="Tree4"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.45, 0)
+mesh = SubResource("Mesh_Trunk")
+
+[node name="Canopy" type="MeshInstance3D" parent="Tree4"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.25, 0)
+mesh = SubResource("Mesh_Foliage")
+
+[node name="ObjTerminal" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.2, 0.35, -1.8)
+mesh = SubResource("Mesh_Object")
+
+[node name="ObjMonolith" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.4, 0.35, -1.6)
+mesh = SubResource("Mesh_Object")
+
+[node name="ObjCell" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.8, 0.35, 3.6)
+mesh = SubResource("Mesh_Object")
+
+[node name="ObjDisk" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.8, 0.35, 3.2)
+mesh = SubResource("Mesh_Object")
+
+[node name="PillarNE" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.5, 1.8, 4.5)
+
+[node name="Mesh" type="MeshInstance3D" parent="PillarNE"]
+mesh = SubResource("Mesh_Pillar")
+
+[node name="Collision" type="CollisionShape3D" parent="PillarNE"]
+shape = SubResource("Shape_Pillar")
+
+[node name="PillarNW" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.5, 1.8, 4.5)
+
+[node name="Mesh" type="MeshInstance3D" parent="PillarNW"]
+mesh = SubResource("Mesh_Pillar")
+
+[node name="Collision" type="CollisionShape3D" parent="PillarNW"]
+shape = SubResource("Shape_Pillar")
+
+[node name="PillarSE" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.5, 1.8, -4.5)
+
+[node name="Mesh" type="MeshInstance3D" parent="PillarSE"]
+mesh = SubResource("Mesh_Pillar")
+
+[node name="Collision" type="CollisionShape3D" parent="PillarSE"]
+shape = SubResource("Shape_Pillar")
+
+[node name="PillarSW" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.5, 1.8, -4.5)
+
+[node name="Mesh" type="MeshInstance3D" parent="PillarSW"]
+mesh = SubResource("Mesh_Pillar")
+
+[node name="Collision" type="CollisionShape3D" parent="PillarSW"]
+shape = SubResource("Shape_Pillar")
+
+[node name="BeaconAlpha" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.2, 0.9, -2.5)
+
+[node name="Mesh" type="MeshInstance3D" parent="BeaconAlpha"]
+mesh = SubResource("Mesh_Beacon")
+
+[node name="BeaconBeta" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.0, 0.9, 2.2)
+
+[node name="Mesh" type="MeshInstance3D" parent="BeaconBeta"]
+mesh = SubResource("Mesh_Beacon")
+
+[node name="BeaconGamma" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, 0.9, -6.8)
+
+[node name="Mesh" type="MeshInstance3D" parent="BeaconGamma"]
+mesh = SubResource("Mesh_Beacon")
+
+[node name="NpcAgent" type="CharacterBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
+script = ExtResource("2_npc")
+
+[node name="CollisionShape" type="CollisionShape3D" parent="NpcAgent"]
+shape = SubResource("Shape_Npc")
+
+[node name="BodyMesh" type="MeshInstance3D" parent="NpcAgent"]
+mesh = SubResource("Mesh_NpcBody")
+
+[node name="VisorMesh" type="MeshInstance3D" parent="NpcAgent"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.36, -0.34)
+mesh = SubResource("Mesh_Visor")
+
+[node name="ForwardRay" type="RayCast3D" parent="NpcAgent"]
+target_position = Vector3(0, 0, -6.5)
+
+[node name="StatusLight" type="OmniLight3D" parent="NpcAgent"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.1, 0)
+light_color = Color(0.18, 0.92, 0.98, 1)
+light_energy = 1.6
+omni_range = 4.5

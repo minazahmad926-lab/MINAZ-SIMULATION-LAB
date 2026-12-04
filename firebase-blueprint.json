@@ -1,0 +1,137 @@
+{
+  "entities": {
+    "OwnerProfile": {
+      "title": "OwnerProfile",
+      "description": "Owner authority profile and independent security policy state.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated Firebase UID of the owner." },
+        "email": { "type": "string", "description": "Owner email address." },
+        "displayName": { "type": "string", "description": "Owner display name." },
+        "ownerAuthorityBound": { "type": "boolean", "description": "Whether owner authority is bound." },
+        "simulationHalted": { "type": "boolean", "description": "Emergency kill switch state." },
+        "allowCloudAi": { "type": "boolean", "description": "Whether Cloud AI calls are authorized." },
+        "allowSourceInspection": { "type": "boolean", "description": "Whether NPC source code inspection is authorized." },
+        "allowSandboxSelfMod": { "type": "boolean", "description": "Whether autonomous sandbox self-modification is authorized." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": [
+        "userId", "email", "displayName", "ownerAuthorityBound",
+        "simulationHalted", "allowCloudAi", "allowSourceInspection",
+        "allowSandboxSelfMod", "createdAt", "updatedAt"
+      ]
+    },
+    "NpcMemoryDoc": {
+      "title": "NpcMemoryDoc",
+      "description": "Persistent Five-Memory Architecture record synced to owner workspace.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "tier": { "type": "string", "enum": ["WORKING", "EPISODIC", "SEMANTIC", "PROCEDURAL", "REFLECTIVE"] },
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "salience": { "type": "number" },
+        "posX": { "type": "number" },
+        "posY": { "type": "number" },
+        "posZ": { "type": "number" },
+        "sourceTag": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "tier", "title", "content", "salience", "posX", "posY", "posZ", "sourceTag", "createdAt", "updatedAt"]
+    },
+    "AwarenessExperimentDoc": {
+      "title": "AwarenessExperimentDoc",
+      "description": "Self-awareness research experiment execution result.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "probeType": { "type": "string", "enum": ["MIRROR_STATE", "DETERMINISM_REPLAY", "OBSERVER_FOCUS", "SOURCE_SELF_MODEL", "BOUNDARY_CONTAINMENT"] },
+        "hypothesis": { "type": "string" },
+        "observation": { "type": "string" },
+        "awarenessScore": { "type": "number" },
+        "calibrationError": { "type": "number" },
+        "containmentPassed": { "type": "boolean" },
+        "providerMode": { "type": "string", "enum": ["LOCAL", "CLOUD_GEMINI", "HYBRID"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "probeType", "hypothesis", "observation", "awarenessScore", "calibrationError", "containmentPassed", "providerMode", "createdAt"]
+    },
+    "ModificationProposalDoc": {
+      "title": "ModificationProposalDoc",
+      "description": "Restricted self-modification proposal for sandbox testing or owner-approved primary promotion.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "mode": { "type": "string", "enum": ["AUTONOMOUS_SANDBOX", "PRIMARY_CANDIDATE"] },
+        "targetModule": { "type": "string" },
+        "summary": { "type": "string" },
+        "diffPayload": { "type": "string" },
+        "firewallPassed": { "type": "boolean" },
+        "sandboxFitness": { "type": "number" },
+        "status": { "type": "string", "enum": ["SANDBOX_TESTED", "PENDING_OWNER", "APPROVED", "REJECTED", "ROLLED_BACK"] },
+        "ownerSignature": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "mode", "targetModule", "summary", "diffPayload", "firewallPassed", "sandboxFitness", "status", "createdAt", "updatedAt"]
+    },
+    "PrimaryConfigSnapshotDoc": {
+      "title": "PrimaryConfigSnapshotDoc",
+      "description": "Versioned primary simulation snapshot enabling deterministic owner rollback.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "versionNumber": { "type": "integer" },
+        "label": { "type": "string" },
+        "configJson": { "type": "string" },
+        "integrityDigest": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "versionNumber", "label", "configJson", "integrityDigest", "active", "createdAt", "updatedAt"]
+    },
+    "SecurityAuditEventDoc": {
+      "title": "SecurityAuditEventDoc",
+      "description": "Append-only hash-chained security and owner-authority audit event.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "category": { "type": "string" },
+        "severity": { "type": "string", "enum": ["INFO", "WARN", "CRITICAL", "BLOCKED"] },
+        "message": { "type": "string" },
+        "chainHash": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "category", "severity", "message", "chainHash", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/OwnerProfile" },
+      "description": "Owner authority profile and independent security controller state."
+    },
+    "/users/{userId}/memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/NpcMemoryDoc" },
+      "description": "Persistent Five-Memory Architecture records scoped to owner."
+    },
+    "/users/{userId}/experiments/{experimentId}": {
+      "schema": { "$ref": "#/entities/AwarenessExperimentDoc" },
+      "description": "Self-awareness research experiment logs scoped to owner."
+    },
+    "/users/{userId}/proposals/{proposalId}": {
+      "schema": { "$ref": "#/entities/ModificationProposalDoc" },
+      "description": "Sandbox and primary self-modification proposals scoped to owner."
+    },
+    "/users/{userId}/snapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/PrimaryConfigSnapshotDoc" },
+      "description": "Versioned primary simulation snapshots for owner rollback."
+    },
+    "/users/{userId}/audit_logs/{eventId}": {
+      "schema": { "$ref": "#/entities/SecurityAuditEventDoc" },
+      "description": "Append-only tamper-evident security audit events."
+    }
+  }
+}

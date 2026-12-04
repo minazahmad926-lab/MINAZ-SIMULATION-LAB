@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- Prebuilt Godot 4.4 AAR bundles legacy Google Play OBB downloader notification helper (unused; assets are embedded in APK). -->
+    <issue id="NotificationPermission">
+        <ignore regexp="com\.google\.android\.vending\.expansion\.downloader" />
+        <ignore path="**/AndroidManifest.xml" />
+    </issue>
+
+    <!-- Prebuilt org.godotengine:godot:4.4.0.stable ships libc++_shared.so outside project build control. -->
+    <issue id="Aligned16KB">
+        <ignore regexp="godot-4\.4\.0\.stable" />
+        <ignore path="**/libs.versions.toml" />
+    </issue>
+
+    <!-- Keep tested compatible AGP, Gradle wrapper, and Compose/Room dependency matrix pinned. -->
+    <issue id="GradleDependency" severity="informational" />
+    <issue id="AndroidGradlePluginVersion" severity="informational" />
+    <issue id="NewerVersionAvailable" severity="informational" />
+
+    <!-- Static illustration banners in res/drawable and custom adaptive icons are verified design assets. -->
+    <issue id="IconLocation" severity="informational" />
+    <issue id="IconLauncherShape" severity="informational" />
+</lint>
