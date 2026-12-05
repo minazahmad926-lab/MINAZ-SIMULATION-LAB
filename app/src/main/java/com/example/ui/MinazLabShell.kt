@@ -99,6 +99,10 @@ fun MinazLabShell(viewModel: LabViewModel) {
 
     val security by viewModel.securityState.collectAsStateWithLifecycle()
     val opState by viewModel.operationState.collectAsStateWithLifecycle()
+    val proposals by viewModel.proposals.collectAsStateWithLifecycle()
+    val pendingSecurityCount = proposals.count {
+        it.status == "PENDING_OWNER" && it.mode == "SECURITY_PERMISSION_REQUEST"
+    }
 
     val primaryTabs = listOf(
         LabRoute.DASHBOARD,
@@ -223,6 +227,32 @@ fun MinazLabShell(viewModel: LabViewModel) {
                                 color = AlertCrimson,
                                 modifier = Modifier.padding(top = 6.dp)
                             )
+                        }
+
+                        AnimatedVisibility(visible = pendingSecurityCount > 0) {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = AlertCrimson.copy(alpha = 0.16f)),
+                                modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "$pendingSecurityCount Security Permission Request(s) awaiting Owner approval",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = AlertCrimson,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(
+                                        onClick = { navigateTo(LabRoute.APPROVAL_CENTER) },
+                                        modifier = Modifier.height(48.dp).testTag("security_permission_banner_button")
+                                    ) {
+                                        Text("Review Permission", color = CyberCyan)
+                                    }
+                                }
+                            }
                         }
 
                         when (val state = opState) {

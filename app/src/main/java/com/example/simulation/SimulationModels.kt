@@ -138,6 +138,91 @@ data class InteractiveObject(
     val lastEffectSummary: String = "Awaiting inspection",
 )
 
+enum class NpcBodyChassis(
+    val label: String,
+    val defaultTintHex: String,
+    val clearanceRadius: Float,
+) {
+    STANDARD_HUMANOID("Standard Humanoid", "#C7E0F5", 0.42f),
+    AGILE_SCOUT("Agile Scout Frame", "#38BDF8", 0.34f),
+    ARMORED_SENTINEL("Reinforced Sentinel", "#F59E0B", 0.54f),
+    AERODYNAMIC_GLIDER("Aerodynamic Hover Frame", "#2DD4BF", 0.40f),
+    QUADRUPED_ROVER("Low-Profile Quadruped", "#A78BFA", 0.46f),
+}
+
+enum class LocomotionStyle(
+    val label: String,
+    val speedMultiplier: Float,
+    val energyCostMultiplier: Float,
+    val strideFrequencyHz: Float,
+    val strideAmplitude: Float,
+    val turnResponsiveness: Float,
+    val baseElevationY: Float,
+) {
+    BIPEDAL_WALK("Bipedal Walk", 1.0f, 1.0f, 2.2f, 0.14f, 6.0f, 0.90f),
+    SPRINT_STRIDE("Sprint Stride", 1.38f, 1.28f, 3.8f, 0.22f, 4.8f, 0.92f),
+    STEALTH_CROUCH("Stealth Crouch", 0.72f, 0.80f, 1.8f, 0.08f, 7.6f, 0.68f),
+    HOVER_GLIDE("Hover Glide", 1.20f, 1.12f, 1.4f, 0.18f, 8.6f, 1.16f),
+    QUADRUPED_GAIT("Quadruped Gait", 1.14f, 0.92f, 3.2f, 0.12f, 7.2f, 0.62f),
+}
+
+data class NpcMorphologyConfig(
+    val chassis: NpcBodyChassis = NpcBodyChassis.STANDARD_HUMANOID,
+    val locomotionStyle: LocomotionStyle = LocomotionStyle.BIPEDAL_WALK,
+    val heightScale: Float = 1.0f,
+    val torsoWidthScale: Float = 1.0f,
+    val limbLengthScale: Float = 1.0f,
+    val headScale: Float = 1.0f,
+    val strideCadence: Float = 1.0f,
+    val chassisTintHex: String = "#C7E0F5",
+    val adaptationReason: String = "Baseline standard humanoid chassis & bipedal gait.",
+) {
+    fun clamped(): NpcMorphologyConfig = copy(
+        heightScale = if (heightScale.isFinite()) heightScale.coerceIn(0.65f, 1.45f) else 1.0f,
+        torsoWidthScale = if (torsoWidthScale.isFinite()) torsoWidthScale.coerceIn(0.65f, 1.45f) else 1.0f,
+        limbLengthScale = if (limbLengthScale.isFinite()) limbLengthScale.coerceIn(0.70f, 1.40f) else 1.0f,
+        headScale = if (headScale.isFinite()) headScale.coerceIn(0.75f, 1.40f) else 1.0f,
+        strideCadence = if (strideCadence.isFinite()) strideCadence.coerceIn(0.60f, 1.80f) else 1.0f,
+        chassisTintHex = if (chassisTintHex.matches(Regex("^#[0-9A-Fa-f]{6}$"))) chassisTintHex else chassis.defaultTintHex,
+        adaptationReason = adaptationReason.take(240)
+    )
+
+    fun toJsonObject(): JSONObject = JSONObject().apply {
+        put("chassis", chassis.name)
+        put("locomotionStyle", locomotionStyle.name)
+        put("heightScale", heightScale.toDouble())
+        put("torsoWidthScale", torsoWidthScale.toDouble())
+        put("limbLengthScale", limbLengthScale.toDouble())
+        put("headScale", headScale.toDouble())
+        put("strideCadence", strideCadence.toDouble())
+        put("chassisTintHex", chassisTintHex)
+        put("adaptationReason", adaptationReason)
+    }
+
+    fun toJson(): String = toJsonObject().toString(2)
+
+    companion object {
+        fun fromJsonObject(obj: JSONObject?): NpcMorphologyConfig {
+            if (obj == null) return NpcMorphologyConfig()
+            val chassis = NpcBodyChassis.entries.firstOrNull { it.name == obj.optString("chassis") }
+                ?: NpcBodyChassis.STANDARD_HUMANOID
+            val locomotion = LocomotionStyle.entries.firstOrNull { it.name == obj.optString("locomotionStyle") }
+                ?: LocomotionStyle.BIPEDAL_WALK
+            return NpcMorphologyConfig(
+                chassis = chassis,
+                locomotionStyle = locomotion,
+                heightScale = obj.optDouble("heightScale", 1.0).toFloat(),
+                torsoWidthScale = obj.optDouble("torsoWidthScale", 1.0).toFloat(),
+                limbLengthScale = obj.optDouble("limbLengthScale", 1.0).toFloat(),
+                headScale = obj.optDouble("headScale", 1.0).toFloat(),
+                strideCadence = obj.optDouble("strideCadence", 1.0).toFloat(),
+                chassisTintHex = obj.optString("chassisTintHex", chassis.defaultTintHex),
+                adaptationReason = obj.optString("adaptationReason", "Baseline standard humanoid chassis & bipedal gait.")
+            ).clamped()
+        }
+    }
+}
+
 data class SimulationConfig(
     val patrolSpeed: Float = 2.1f,
     val sensorRange: Float = 6.5f,
@@ -145,6 +230,7 @@ data class SimulationConfig(
     val reflectionIntervalSec: Float = 8.0f,
     val explorationBias: Float = 0.45f,
     val behaviorRuleCode: String = "if anomaly_dist < sensor_range: prioritize(INVESTIGATE_ANOMALY)\nelse: patrol_waypoints(curiosity_weight)",
+    val morphology: NpcMorphologyConfig = NpcMorphologyConfig(),
 ) {
     fun toJson(): String = JSONObject().apply {
         put("patrolSpeed", patrolSpeed.toDouble())
@@ -153,6 +239,7 @@ data class SimulationConfig(
         put("reflectionIntervalSec", reflectionIntervalSec.toDouble())
         put("explorationBias", explorationBias.toDouble())
         put("behaviorRuleCode", behaviorRuleCode)
+        put("morphology", morphology.toJsonObject())
     }.toString()
 
     companion object {
@@ -167,7 +254,8 @@ data class SimulationConfig(
                 behaviorRuleCode = obj.optString(
                     "behaviorRuleCode",
                     "if anomaly_dist < sensor_range: prioritize(INVESTIGATE_ANOMALY)"
-                )
+                ),
+                morphology = NpcMorphologyConfig.fromJsonObject(obj.optJSONObject("morphology"))
             )
         }
     }
@@ -220,6 +308,8 @@ data class NpcTelemetry(
     val visibilityRangeMeters: Float = 6.5f,
     val speedMultiplier: Float = 1.0f,
     val activeZoneName: String = "Central Spawn Plaza",
+    val morphology: NpcMorphologyConfig = NpcMorphologyConfig(),
+    val gaitPhase: Float = 0f,
 )
 
 data class HeatmapVisitSample(

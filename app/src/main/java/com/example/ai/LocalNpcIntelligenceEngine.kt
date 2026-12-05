@@ -4,10 +4,15 @@ import com.example.data.local.MemoryTier
 import com.example.data.local.NpcMemoryEntity
 import com.example.simulation.AwarenessProbeType
 import com.example.simulation.ExperimentMode
+import com.example.simulation.LocomotionStyle
 import com.example.simulation.NpcActionState
+import com.example.simulation.NpcBodyChassis
+import com.example.simulation.NpcMorphologyConfig
 import com.example.simulation.NpcTelemetry
 import com.example.simulation.SimulationConfig
 import com.example.simulation.SourceFileEntry
+import com.example.simulation.WeatherType
+import com.example.simulation.WorldEventType
 import kotlin.math.abs
 
 /**
@@ -227,14 +232,60 @@ class LocalNpcIntelligenceEngine {
         val newBias = (currentConfig.explorationBias + 0.07f).coerceIn(0.1f, 0.9f)
         val newInterval = (currentConfig.reflectionIntervalSec - 0.8f).coerceIn(3.0f, 25.0f)
 
+        val curMorph = currentConfig.morphology.clamped()
+        val tunedMorph = when {
+            "crouch" in hintLower || "stealth" in hintLower || "energy" in hintLower -> curMorph.copy(
+                chassis = NpcBodyChassis.QUADRUPED_ROVER,
+                locomotionStyle = LocomotionStyle.STEALTH_CROUCH,
+                heightScale = 0.80f,
+                torsoWidthScale = 0.90f,
+                strideCadence = 0.82f,
+                chassisTintHex = NpcBodyChassis.QUADRUPED_ROVER.defaultTintHex,
+                adaptationReason = "Sandbox low-profile stealth crouch for energy efficiency"
+            )
+            "hover" in hintLower || "glide" in hintLower || "storm" in hintLower -> curMorph.copy(
+                chassis = NpcBodyChassis.AERODYNAMIC_GLIDER,
+                locomotionStyle = LocomotionStyle.HOVER_GLIDE,
+                heightScale = 1.08f,
+                torsoWidthScale = 0.88f,
+                limbLengthScale = 1.18f,
+                strideCadence = 1.12f,
+                chassisTintHex = NpcBodyChassis.AERODYNAMIC_GLIDER.defaultTintHex,
+                adaptationReason = "Sandbox aerodynamic hover chassis for visibility & obstacle glide"
+            )
+            "fast" in hintLower || "sprint" in hintLower || "scout" in hintLower -> curMorph.copy(
+                chassis = NpcBodyChassis.AGILE_SCOUT,
+                locomotionStyle = LocomotionStyle.SPRINT_STRIDE,
+                heightScale = 0.94f,
+                torsoWidthScale = 0.82f,
+                limbLengthScale = 1.16f,
+                strideCadence = 1.32f,
+                chassisTintHex = NpcBodyChassis.AGILE_SCOUT.defaultTintHex,
+                adaptationReason = "Sandbox agile sprint frame for rapid beacon traversal"
+            )
+            "armor" in hintLower || "sentinel" in hintLower || "heavy" in hintLower -> curMorph.copy(
+                chassis = NpcBodyChassis.ARMORED_SENTINEL,
+                locomotionStyle = LocomotionStyle.BIPEDAL_WALK,
+                heightScale = 1.14f,
+                torsoWidthScale = 1.20f,
+                headScale = 1.10f,
+                strideCadence = 0.94f,
+                chassisTintHex = NpcBodyChassis.ARMORED_SENTINEL.defaultTintHex,
+                adaptationReason = "Sandbox reinforced sentinel frame for stable telemetry"
+            )
+            else -> curMorph
+        }.clamped()
+
         val candidate = currentConfig.copy(
             patrolSpeed = newSpeed,
             sensorRange = newRange,
             curiosityWeight = newCuriosity,
             reflectionIntervalSec = newInterval,
             explorationBias = newBias,
+            morphology = tunedMorph,
             behaviorRuleCode = buildString {
                 append("# Sandbox rule tuned for: ${goalHint.take(60)}\n")
+                append("# Chassis=${tunedMorph.chassis.name}, Gait=${tunedMorph.locomotionStyle.name}\n")
                 append("if nearest_beacon_dist < ${"%.1f".format(newRange)}:\n")
                 append("    set_action(INVESTIGATE_BEACON, weight=${"%.2f".format(newCuriosity)})\n")
                 append("elif raycast_clearance < 2.2:\n")
@@ -246,9 +297,196 @@ class LocalNpcIntelligenceEngine {
 
         val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
         return SelfModificationProposalDraft(
-            targetModule = "npc_agent.gd",
-            summary = "Rule-Based Local AI synthesized bounded kinematic & sensor tuning for '${goalHint.take(60)}' (v${telemetry.activeConfigVersion}).",
+            targetModule = if ("morph" in hintLower || "body" in hintLower || "gait" in hintLower) "NpcBodyMorphology.json" else "npc_agent.gd",
+            summary = "Rule-Based Local AI synthesized bounded kinematic & morphology tuning for '${goalHint.take(60)}' (v${telemetry.activeConfigVersion}).",
             proposedConfig = candidate,
+            providerUsed = AiProviderUsed.LOCAL_ENGINE,
+            latencyMs = elapsedMs,
+        )
+    }
+
+    fun synthesizeAutonomousSelfUpdate(
+        currentConfig: SimulationConfig,
+        telemetry: NpcTelemetry,
+        reasonHint: String? = null,
+        forceTargetModule: String? = null,
+    ): SelfAdaptationDraft {
+        val startNs = System.nanoTime()
+        val hintLower = reasonHint.orEmpty().lowercase()
+        val moduleLower = forceTargetModule.orEmpty().lowercase()
+
+        val isSecurityRequest = "security" in hintLower ||
+            "permission" in hintLower ||
+            "firewall" in hintLower ||
+            "restricted" in hintLower ||
+            "vault" in hintLower ||
+            "boundary" in hintLower ||
+            "whitelist" in hintLower ||
+            "security" in moduleLower ||
+            "zone_access" in moduleLower
+
+        if (isSecurityRequest) {
+            val detail = reasonHint?.takeIf { it.isNotBlank() }
+                ?: "NPC requested elevated boundary/security review via autonomous check"
+            val targetMod = forceTargetModule?.takeIf { it.isNotBlank() } ?: "security_policy_request.json"
+            val candidate = currentConfig.copy(
+                behaviorRuleCode = buildString {
+                    append("# SECURITY_PERMISSION_REQUEST (Non-executable; Owner approval mandatory)\n")
+                    append("request_security_permission_review(reason=\"${detail.take(120)}\")\n")
+                    append("await_owner_authorization()")
+                }
+            )
+            val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+            return SelfAdaptationDraft(
+                targetModule = targetMod,
+                summary = "Security Permission Request: ${detail.take(160)}",
+                rationale = "Modification touches security policy, boundary, or restricted access; Owner authorization is strictly required.",
+                proposedConfig = candidate,
+                requestsSecurityChange = true,
+                securityChangeDetail = detail,
+                providerUsed = AiProviderUsed.LOCAL_ENGINE,
+                latencyMs = elapsedMs,
+            )
+        }
+
+        val currentMorph = currentConfig.morphology.clamped()
+        val adaptationProfile: Pair<NpcMorphologyConfig, String> = when {
+            "hover" in hintLower || "glide" in hintLower ||
+                telemetry.weatherType == WeatherType.MAGNETIC_STORM ||
+                telemetry.weatherType == WeatherType.FOG ||
+                telemetry.visibilityRangeMeters < 4.4f -> {
+                NpcMorphologyConfig(
+                    chassis = NpcBodyChassis.AERODYNAMIC_GLIDER,
+                    locomotionStyle = LocomotionStyle.HOVER_GLIDE,
+                    heightScale = 1.06f,
+                    torsoWidthScale = 0.86f,
+                    limbLengthScale = 1.18f,
+                    headScale = 1.18f,
+                    strideCadence = 1.10f,
+                    chassisTintHex = NpcBodyChassis.AERODYNAMIC_GLIDER.defaultTintHex,
+                    adaptationReason = "Low visibility (${telemetry.weatherType.label}): morphed to Hover Glider with enlarged sensor head."
+                ) to "Visibility reduced in ${telemetry.weatherType.label}; switched to Aerodynamic Hover Frame & Hover Glide."
+            }
+            "energy" in hintLower || "crouch" in hintLower || "stealth" in hintLower ||
+                telemetry.energy < 0.48f ||
+                telemetry.activeWorldEvent == WorldEventType.POWER_SAVE_DRIFT ||
+                telemetry.weatherType == WeatherType.ACID_DRIZZLE -> {
+                NpcMorphologyConfig(
+                    chassis = NpcBodyChassis.QUADRUPED_ROVER,
+                    locomotionStyle = LocomotionStyle.STEALTH_CROUCH,
+                    heightScale = 0.78f,
+                    torsoWidthScale = 0.90f,
+                    limbLengthScale = 0.88f,
+                    headScale = 1.0f,
+                    strideCadence = 0.76f,
+                    chassisTintHex = NpcBodyChassis.QUADRUPED_ROVER.defaultTintHex,
+                    adaptationReason = "Energy/corrosive preservation (energy=${"%.0f".format(telemetry.energy * 100)}%): lowered posture to Stealth Crouch."
+                ) to "Energy optimization & weather shielding: morphed to low-profile chassis with Stealth Crouch."
+            }
+            "narrow" in hintLower || "tight" in hintLower || "quadruped" in hintLower ||
+                telemetry.raycastClearance < 2.6f ||
+                telemetry.contradictionFlagged -> {
+                NpcMorphologyConfig(
+                    chassis = NpcBodyChassis.AGILE_SCOUT,
+                    locomotionStyle = LocomotionStyle.QUADRUPED_GAIT,
+                    heightScale = 0.82f,
+                    torsoWidthScale = 0.74f,
+                    limbLengthScale = 0.92f,
+                    headScale = 1.05f,
+                    strideCadence = 1.28f,
+                    chassisTintHex = NpcBodyChassis.AGILE_SCOUT.defaultTintHex,
+                    adaptationReason = "Obstacle clearance (${"%.2f".format(telemetry.raycastClearance)}m): slimmed torso & shifted to Quadruped Gait."
+                ) to "Tight clearance or rule anomaly: narrowed body width and adopted agile 4-limb gait."
+            }
+            "sentinel" in hintLower || "armor" in hintLower ||
+                telemetry.observerAttentionDetected -> {
+                NpcMorphologyConfig(
+                    chassis = NpcBodyChassis.ARMORED_SENTINEL,
+                    locomotionStyle = LocomotionStyle.BIPEDAL_WALK,
+                    heightScale = 1.15f,
+                    torsoWidthScale = 1.18f,
+                    limbLengthScale = 1.06f,
+                    headScale = 1.12f,
+                    strideCadence = 0.94f,
+                    chassisTintHex = NpcBodyChassis.ARMORED_SENTINEL.defaultTintHex,
+                    adaptationReason = "Observer scrutiny sweep detected: reinforced Sentinel stance & stabilized bipedal gait."
+                ) to "External observation active: shifted to Reinforced Sentinel chassis and measured Bipedal Walk."
+            }
+            currentMorph.locomotionStyle == LocomotionStyle.SPRINT_STRIDE -> {
+                NpcMorphologyConfig(
+                    chassis = NpcBodyChassis.STANDARD_HUMANOID,
+                    locomotionStyle = LocomotionStyle.BIPEDAL_WALK,
+                    heightScale = 1.02f,
+                    torsoWidthScale = 1.00f,
+                    limbLengthScale = 1.04f,
+                    headScale = 1.04f,
+                    strideCadence = 1.05f,
+                    chassisTintHex = NpcBodyChassis.STANDARD_HUMANOID.defaultTintHex,
+                    adaptationReason = "Balanced patrol calibration: restored balanced humanoid proportions & steady bipedal stride."
+                ) to "Settled into balanced Bipedal Walk & standard humanoid kinematics."
+            }
+            else -> {
+                NpcMorphologyConfig(
+                    chassis = NpcBodyChassis.AGILE_SCOUT,
+                    locomotionStyle = LocomotionStyle.SPRINT_STRIDE,
+                    heightScale = 0.96f,
+                    torsoWidthScale = 0.84f,
+                    limbLengthScale = 1.16f,
+                    headScale = 1.04f,
+                    strideCadence = 1.35f,
+                    chassisTintHex = NpcBodyChassis.AGILE_SCOUT.defaultTintHex,
+                    adaptationReason = "Nominal high-energy conditions: elongated limbs & activated Sprint Stride for rapid beacon scan."
+                ) to "High energy & open corridors: lengthened stride limbs and switched to Agile Scout Sprint Stride."
+            }
+        }
+
+        val adaptedMorph = adaptationProfile.first.clamped()
+        val rationale = adaptationProfile.second
+
+        val nextPatrolSpeed = when (adaptedMorph.locomotionStyle) {
+            LocomotionStyle.SPRINT_STRIDE -> (currentConfig.patrolSpeed + 0.35f).coerceIn(1.8f, 3.6f)
+            LocomotionStyle.STEALTH_CROUCH -> (currentConfig.patrolSpeed - 0.30f).coerceIn(1.1f, 2.2f)
+            LocomotionStyle.HOVER_GLIDE -> (currentConfig.patrolSpeed + 0.20f).coerceIn(1.6f, 3.4f)
+            LocomotionStyle.QUADRUPED_GAIT -> 2.35f
+            LocomotionStyle.BIPEDAL_WALK -> 2.15f
+        }
+        val nextSensorRange = when (adaptedMorph.chassis) {
+            NpcBodyChassis.AERODYNAMIC_GLIDER -> (currentConfig.sensorRange + 1.1f).coerceIn(6.0f, 10.8f)
+            NpcBodyChassis.ARMORED_SENTINEL -> (currentConfig.sensorRange + 0.6f).coerceIn(5.5f, 9.5f)
+            else -> currentConfig.sensorRange.coerceIn(5.0f, 9.5f)
+        }
+        val nextCuriosity = when (adaptedMorph.chassis) {
+            NpcBodyChassis.AGILE_SCOUT -> (currentConfig.curiosityWeight + 0.08f).coerceIn(0.45f, 0.88f)
+            NpcBodyChassis.QUADRUPED_ROVER -> 0.48f
+            else -> currentConfig.curiosityWeight.coerceIn(0.35f, 0.85f)
+        }
+
+        val proposedConfig = currentConfig.copy(
+            patrolSpeed = nextPatrolSpeed,
+            sensorRange = nextSensorRange,
+            curiosityWeight = nextCuriosity,
+            morphology = adaptedMorph,
+            behaviorRuleCode = buildString {
+                append("# Autonomous Safe Self-Update (Owner-Controlled Bounded Scope)\n")
+                append("# Chassis=${adaptedMorph.chassis.name}, Locomotion=${adaptedMorph.locomotionStyle.name}\n")
+                append("set_body_morphology(height=${"%.2f".format(adaptedMorph.heightScale)}, width=${"%.2f".format(adaptedMorph.torsoWidthScale)}, limb=${"%.2f".format(adaptedMorph.limbLengthScale)})\n")
+                append("set_locomotion_style(\"${adaptedMorph.locomotionStyle.name}\", cadence=${"%.2f".format(adaptedMorph.strideCadence)})\n")
+                append("if nearest_beacon_dist < ${"%.1f".format(nextSensorRange)}:\n")
+                append("    investigate_beacon(speed=${"%.2f".format(nextPatrolSpeed)}, curiosity=${"%.2f".format(nextCuriosity)})\n")
+                append("else:\n")
+                append("    patrol_virtual_city(speed=${"%.2f".format(nextPatrolSpeed)})")
+            }
+        )
+
+        val chosenModule = forceTargetModule?.takeIf { it.isNotBlank() } ?: "NpcBodyMorphology.json"
+        val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+        return SelfAdaptationDraft(
+            targetModule = chosenModule,
+            summary = "Self-Adapted to ${adaptedMorph.chassis.label} · ${adaptedMorph.locomotionStyle.label}",
+            rationale = rationale,
+            proposedConfig = proposedConfig,
+            requestsSecurityChange = false,
+            securityChangeDetail = null,
             providerUsed = AiProviderUsed.LOCAL_ENGINE,
             latencyMs = elapsedMs,
         )

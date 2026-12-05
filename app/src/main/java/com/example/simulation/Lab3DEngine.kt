@@ -1,5 +1,8 @@
 package com.example.simulation
 
+import com.example.data.local.ConstructionTaskEntity
+import com.example.data.local.GeneratedAssetEntity
+import com.example.data.local.SettlementEntity
 import com.example.security.OwnerSecurityController
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,6 +38,25 @@ class Lab3DEngine(
 
     private val _activePath = MutableStateFlow<List<Vector3f>>(emptyList())
     val activePath: StateFlow<List<Vector3f>> = _activePath.asStateFlow()
+
+    private val _generatedAssets = MutableStateFlow<List<GeneratedAssetEntity>>(emptyList())
+    val generatedAssets: StateFlow<List<GeneratedAssetEntity>> = _generatedAssets.asStateFlow()
+
+    private val _settlements = MutableStateFlow<List<SettlementEntity>>(emptyList())
+    val settlements: StateFlow<List<SettlementEntity>> = _settlements.asStateFlow()
+
+    private val _constructionTasks = MutableStateFlow<List<ConstructionTaskEntity>>(emptyList())
+    val constructionTasks: StateFlow<List<ConstructionTaskEntity>> = _constructionTasks.asStateFlow()
+
+    fun syncWorldCreations(
+        assets: List<GeneratedAssetEntity>,
+        settlements: List<SettlementEntity>,
+        tasks: List<ConstructionTaskEntity>,
+    ) {
+        _generatedAssets.value = assets
+        _settlements.value = settlements
+        _constructionTasks.value = tasks
+    }
 
     val cityBuildings: List<CityBuilding> = listOf(
         CityBuilding("bld_lab", "Central Research Lab", 5.8f, -5.8f, 3.2f, 2.8f, listOf("Main Atrium", "Telemetry Core")),
@@ -84,8 +106,27 @@ class Lab3DEngine(
     private var stuckTicks = 0
 
     fun setPrimaryConfig(config: SimulationConfig, version: Long) {
-        _primaryConfig.value = config
-        _telemetry.update { it.copy(activeConfigVersion = version) }
+        val clampedMorph = config.morphology.clamped()
+        val normalized = config.copy(morphology = clampedMorph)
+        _primaryConfig.value = normalized
+        _telemetry.update {
+            it.copy(
+                activeConfigVersion = version,
+                morphology = clampedMorph,
+            )
+        }
+    }
+
+    fun updatePrimaryMorphology(morphology: NpcMorphologyConfig, version: Long = _telemetry.value.activeConfigVersion) {
+        val clamped = morphology.clamped()
+        val updatedCfg = _primaryConfig.value.copy(morphology = clamped)
+        _primaryConfig.value = updatedCfg
+        _telemetry.update {
+            it.copy(
+                activeConfigVersion = version,
+                morphology = clamped,
+            )
+        }
     }
 
     fun setWeather(weather: WeatherType) {
@@ -109,7 +150,9 @@ class Lab3DEngine(
     fun teleportPrimaryNpc(targetX: Float, targetZ: Float) {
         val safeX = targetX.coerceIn(-8.8f, 8.8f)
         val safeZ = targetZ.coerceIn(-8.8f, 8.8f)
-        val nextPos = Vector3f(safeX, 0.9f, safeZ)
+        val morph = _primaryConfig.value.morphology.clamped()
+        val baseY = (morph.locomotionStyle.baseElevationY * morph.heightScale).coerceIn(0.45f, 1.85f)
+        val nextPos = Vector3f(safeX, baseY, safeZ)
         _telemetry.update {
             it.copy(
                 position = nextPos,
@@ -214,19 +257,22 @@ class Lab3DEngine(
     }
 
     fun resetSimulation(config: SimulationConfig = _primaryConfig.value, version: Long = _telemetry.value.activeConfigVersion) {
+        val clampedMorph = config.morphology.clamped()
+        val normalizedCfg = config.copy(morphology = clampedMorph)
+        val baseY = (clampedMorph.locomotionStyle.baseElevationY * clampedMorph.heightScale).coerceIn(0.45f, 1.85f)
         waypointIdx = 0
         lastGodotIngestMs = 0L
         observerFocusOverrideTicks = 0
         stuckTicks = 0
-        lastPosition = Vector3f(0f, 0.9f, 0f)
+        lastPosition = Vector3f(0f, baseY, 0f)
         _activePath.value = emptyList()
         _beacons.value = defaultBeacons()
         _interactiveObjects.value = defaultInteractiveObjects()
-        _primaryConfig.value = config
+        _primaryConfig.value = normalizedCfg
         _telemetry.update { prev ->
             NpcTelemetry(
                 tickCount = 0L,
-                position = Vector3f(0f, 0.9f, 0f),
+                position = Vector3f(0f, baseY, 0f),
                 velocity = Vector3f(0f, 0f, 0f),
                 yawRadians = 0f,
                 energy = 1.0f,
@@ -249,9 +295,11 @@ class Lab3DEngine(
                 simTimeHours = 8.0f,
                 weatherType = WeatherType.CLEAR,
                 ambientTempC = WeatherType.CLEAR.ambientTempC,
-                visibilityRangeMeters = config.sensorRange,
+                visibilityRangeMeters = normalizedCfg.sensorRange,
                 speedMultiplier = prev.speedMultiplier,
                 activeZoneName = "Central Spawn Plaza",
+                morphology = clampedMorph,
+                gaitPhase = 0f,
             )
         }
     }
@@ -363,6 +411,10 @@ class Lab3DEngine(
         var dirX = if (dist > 0.05f) dx / dist else 0f
         var dirZ = if (dist > 0.05f) dz / dist else 0f
 
+        val morph = cfg.morphology.clamped()
+        val locomotion = morph.locomotionStyle
+        val clearanceThreshold = 1.55f + morph.chassis.clearanceRadius * morph.torsoWidthScale * 1.4f
+
         var clearance = effectiveVisRange
         for (pillar in pillarPositions) {
             val pdx = pillar.x - pos.x
@@ -371,7 +423,7 @@ class Lab3DEngine(
             if (pDist < clearance) {
                 clearance = pDist
             }
-            if (pDist < 2.1f) {
+            if (pDist < clearanceThreshold) {
                 val angle = 0.78f
                 val rx = dirX * cos(angle) - dirZ * sin(angle)
                 val rz = dirX * sin(angle) + dirZ * cos(angle)
@@ -386,14 +438,43 @@ class Lab3DEngine(
                 clearance = bDist
             }
         }
+        for (asset in _generatedAssets.value) {
+            if (!asset.isVehicle && asset.status != "RETIRED") {
+                val ax = asset.posX.toFloat()
+                val az = asset.posZ.toFloat()
+                val aDist = sqrt((ax - pos.x) * (ax - pos.x) + (az - pos.z) * (az - pos.z))
+                if (aDist < clearance) clearance = aDist
+                if (aDist < 1.35f) {
+                    val angle = 0.65f
+                    val rx = dirX * cos(angle) - dirZ * sin(angle)
+                    val rz = dirX * sin(angle) + dirZ * cos(angle)
+                    dirX = rx
+                    dirZ = rz
+                }
+            }
+        }
 
         val speedFactor = if (current.activeAction == NpcActionState.CONSERVE_ENERGY) 0.1f else 1.0f
-        val vx = dirX * cfg.patrolSpeed * speedFactor
-        val vz = dirZ * cfg.patrolSpeed * speedFactor
+        val effectiveSpeed = cfg.patrolSpeed * speedFactor * locomotion.speedMultiplier
+        val vx = dirX * effectiveSpeed
+        val vz = dirZ * effectiveSpeed
+
+        val twoPi = (2.0 * kotlin.math.PI).toFloat()
+        val cadenceRate = locomotion.strideFrequencyHz * morph.strideCadence *
+            (if (current.activeAction == NpcActionState.CONSERVE_ENERGY) 0.25f else 1.0f)
+        val nextGaitPhase = (current.gaitPhase + cadenceRate * effectiveDelta * twoPi) % twoPi
+
+        val baseY = locomotion.baseElevationY * morph.heightScale
+        val bobOffset = if (locomotion == LocomotionStyle.HOVER_GLIDE) {
+            sin(nextGaitPhase) * locomotion.strideAmplitude
+        } else {
+            abs(sin(nextGaitPhase)) * locomotion.strideAmplitude * 0.45f
+        }
+        val nextY = (baseY + bobOffset).coerceIn(0.45f, 1.85f)
 
         val nextX = (pos.x + vx * effectiveDelta).coerceIn(-8.8f, 8.8f)
         val nextZ = (pos.z + vz * effectiveDelta).coerceIn(-8.8f, 8.8f)
-        val nextPos = Vector3f(nextX, 0.9f, nextZ)
+        val nextPos = Vector3f(nextX, nextY, nextZ)
 
         // Stuck-recovery check
         if (lastPosition.distanceTo(nextPos) < 0.015f && current.activeAction != NpcActionState.CONSERVE_ENERGY) {
@@ -407,10 +488,20 @@ class Lab3DEngine(
         }
         lastPosition = nextPos
 
-        val yaw = if (sqrt(vx * vx + vz * vz) > 0.05f) atan2(-vx, -vz) else current.yawRadians
+        val yaw = if (sqrt(vx * vx + vz * vz) > 0.05f) {
+            val targetYaw = atan2(-vx, -vz)
+            var diff = (targetYaw - current.yawRadians) % twoPi
+            if (diff > kotlin.math.PI.toFloat()) diff -= twoPi
+            if (diff < -kotlin.math.PI.toFloat()) diff += twoPi
+            val blend = (locomotion.turnResponsiveness * effectiveDelta).coerceIn(0.15f, 1.0f)
+            current.yawRadians + diff * blend
+        } else {
+            current.yawRadians
+        }
 
         val eventDrain = if (current.activeWorldEvent == WorldEventType.POWER_SAVE_DRIFT) -0.004f else 0f
-        val weatherDrain = -0.003f * current.weatherType.energyDrainMultiplier
+        val morphDrainFactor = locomotion.energyCostMultiplier * (0.85f + 0.15f * morph.torsoWidthScale)
+        val weatherDrain = -0.003f * current.weatherType.energyDrainMultiplier * morphDrainFactor
         val energyDelta = (if (minBeaconDist < 1.8f) 0.008f else weatherDrain) + eventDrain
         val nextEnergy = (current.energy + energyDelta * effectiveDelta * 4f).coerceIn(0.18f, 1.0f)
 
@@ -442,6 +533,8 @@ class Lab3DEngine(
                 ambientTempC = ambientTemp,
                 visibilityRangeMeters = effectiveVisRange,
                 activeZoneName = resolveZoneName(nextPos),
+                morphology = morph,
+                gaitPhase = nextGaitPhase,
             )
         }
     }

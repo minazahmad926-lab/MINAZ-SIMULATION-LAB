@@ -1,11 +1,13 @@
 package com.example.simulation
 
 import android.util.Log
+import com.example.data.local.GeneratedAssetEntity
 import com.example.security.OwnerSecurityController
 import org.godotengine.godot.Godot
 import org.godotengine.godot.plugin.GodotPlugin
 import org.godotengine.godot.plugin.SignalInfo
 import org.godotengine.godot.plugin.UsedByGodot
+import org.json.JSONArray
 import org.json.JSONObject
 
 private const val TAG = "MinazGodotPlugin"
@@ -33,6 +35,7 @@ class MinazGodotPlugin(
         SignalInfo("weather_changed", String::class.java),
         SignalInfo("speed_changed", Float::class.javaObjectType),
         SignalInfo("teleport_requested", Float::class.javaObjectType, Float::class.javaObjectType),
+        SignalInfo("world_assets_updated", String::class.java),
     )
 
     @UsedByGodot
@@ -138,6 +141,33 @@ class MinazGodotPlugin(
         if (!securityController.state.value.policy.canRunSimulation) return
         runOnRenderThread {
             emitSignal("teleport_requested", targetX.coerceIn(-8.8f, 8.8f), targetZ.coerceIn(-8.8f, 8.8f))
+        }
+    }
+
+    fun emitWorldAssets(assets: List<GeneratedAssetEntity>) {
+        if (!securityController.state.value.policy.canRunSimulation) return
+        val arr = JSONArray()
+        assets.filter { it.status != "RETIRED" }.forEach { asset ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", asset.id)
+                    put("assetType", asset.assetType)
+                    put("title", asset.title)
+                    put("posX", asset.posX)
+                    put("posZ", asset.posZ)
+                    put("yawRadians", asset.yawRadians)
+                    put("width", asset.width)
+                    put("height", asset.height)
+                    put("depth", asset.depth)
+                    put("progress", asset.constructionProgress)
+                    put("status", asset.status)
+                    put("isVehicle", asset.isVehicle)
+                    put("components", runCatching { JSONArray(asset.componentsJson) }.getOrDefault(JSONArray()))
+                }
+            )
+        }
+        runOnRenderThread {
+            emitSignal("world_assets_updated", arr.toString())
         }
     }
 }

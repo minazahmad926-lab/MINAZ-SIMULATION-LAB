@@ -123,7 +123,11 @@ class AdvancedEngineAndAdminTest {
         v2Helper.close()
 
         val migrated = Room.databaseBuilder(context, MinazLabDatabase::class.java, dbName)
-            .addMigrations(MinazLabDatabase.MIGRATION_1_2, MinazLabDatabase.MIGRATION_2_3)
+            .addMigrations(
+                MinazLabDatabase.MIGRATION_1_2,
+                MinazLabDatabase.MIGRATION_2_3,
+                MinazLabDatabase.MIGRATION_3_4
+            )
             .allowMainThreadQueries()
             .build()
 

@@ -84,6 +84,8 @@ fun SimLabViewportScreen(viewModel: LabViewModel) {
     val activePath by viewModel.activePath.collectAsStateWithLifecycle()
     val agentPaths by viewModel.agentPaths.collectAsStateWithLifecycle()
     val worldSnapshots by viewModel.worldSnapshots.collectAsStateWithLifecycle()
+    val generatedAssets by viewModel.generatedAssets.collectAsStateWithLifecycle()
+    val settlements by viewModel.settlements.collectAsStateWithLifecycle()
 
     var stimulusInput by remember { mutableStateOf("") }
     var glViewRef by remember { mutableStateOf<LabGlSurfaceView?>(null) }
@@ -151,6 +153,8 @@ fun SimLabViewportScreen(viewModel: LabViewModel) {
                         secondaryAgents = agentProfiles,
                         activePath = activePath,
                         agentPaths = agentPaths,
+                        generatedAssets = generatedAssets,
+                        settlements = settlements,
                     )
                 }
                 ViewportRendererMode.GLES_3D -> {
@@ -168,6 +172,8 @@ fun SimLabViewportScreen(viewModel: LabViewModel) {
                                     isHaltedProvider = { !viewModel.securityState.value.policy.canRunSimulation },
                                     secondaryAgentsProvider = { viewModel.agentProfiles.value },
                                     activePathProvider = { viewModel.activePath.value },
+                                    generatedAssetsProvider = { viewModel.generatedAssets.value },
+                                    settlementsProvider = { viewModel.settlements.value },
                                 )
                             }.also { glViewRef = it }
                         },
@@ -255,6 +261,16 @@ fun SimLabViewportScreen(viewModel: LabViewModel) {
                     text = if (telemetry.godotRuntimeConnected) "ENGINE: GODOT 4 LIVE (${agentProfiles.size} NPCs)" else "ENGINE: ${rendererMode.label.uppercase()} (${agentProfiles.size} NPCs)",
                     style = MaterialTheme.typography.labelSmall,
                     color = if (telemetry.godotRuntimeConnected) NeonEmerald else CyberCyan
+                )
+                Text(
+                    text = "Body: ${telemetry.morphology.chassis.label} · ${telemetry.morphology.locomotionStyle.label}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NeonEmerald
+                )
+                Text(
+                    text = "Assets: ${generatedAssets.size} · Settlements: ${settlements.size}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = CyberCyan
                 )
             }
 

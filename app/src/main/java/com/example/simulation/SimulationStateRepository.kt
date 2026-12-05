@@ -50,6 +50,8 @@ class SimulationStateRepository(
             put("simTimeHours", telemetry.simTimeHours.toDouble())
             put("weatherType", weather.name)
             put("speedMultiplier", speedMultiplier.toDouble())
+            put("gaitPhase", telemetry.gaitPhase.toDouble())
+            put("morphology", telemetry.morphology.toJsonObject())
         }.toString()
 
         val npcsArray = JSONArray()
@@ -118,6 +120,8 @@ class SimulationStateRepository(
         val action = NpcActionState.entries.firstOrNull { it.name == w.optString("activeAction") }
             ?: NpcActionState.PATROL_CHAMBER
         val speed = w.optDouble("speedMultiplier", snap.speedMultiplier).toFloat().coerceIn(0.5f, 4.0f)
+        val morphology = NpcMorphologyConfig.fromJsonObject(w.optJSONObject("morphology"))
+        val gaitPhase = w.optDouble("gaitPhase", 0.0).toFloat()
 
         val telemetry = NpcTelemetry(
             tickCount = w.optLong("tickCount", snap.tickCount),
@@ -140,6 +144,8 @@ class SimulationStateRepository(
             weatherType = weather,
             ambientTempC = weather.ambientTempC,
             speedMultiplier = speed,
+            morphology = morphology,
+            gaitPhase = gaitPhase,
         )
 
         val npcsJson = JSONArray(snap.npcStatesJson)

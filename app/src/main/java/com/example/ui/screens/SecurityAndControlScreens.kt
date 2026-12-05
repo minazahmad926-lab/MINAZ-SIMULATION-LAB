@@ -127,6 +127,42 @@ fun SecurityMonitoringScreen(viewModel: LabViewModel) {
                         checked = security.policy.allowSandboxSelfMod,
                         tag = "toggle_sandbox_self_mod"
                     ) { viewModel.setSandboxSelfModAllowed(it) }
+                    CapabilityToggleRow(
+                        label = "NPC Autonomous Safe Self-Update (Non-Security)",
+                        checked = security.policy.allowNpcSafeAutoUpdate,
+                        tag = "toggle_npc_safe_auto_update"
+                    ) { viewModel.setNpcSafeAutoUpdateAllowed(it) }
+                    CapabilityToggleRow(
+                        label = "Autonomous World Modifications",
+                        checked = security.policy.allowAutonomousWorldMods,
+                        tag = "toggle_autonomous_world_mods"
+                    ) { viewModel.setAutonomousWorldModsAllowed(it) }
+                    CapabilityToggleRow(
+                        label = "Procedural 3D Asset / House / Vehicle Creation",
+                        checked = security.policy.allowAssetCreation,
+                        tag = "toggle_asset_creation"
+                    ) { viewModel.setAssetCreationAllowed(it) }
+                    CapabilityToggleRow(
+                        label = "Sandboxed Source-Code Generation",
+                        checked = security.policy.allowCodeGeneration,
+                        tag = "toggle_code_generation"
+                    ) { viewModel.setCodeGenerationAllowed(it) }
+                    CapabilityToggleRow(
+                        label = "Owner-Approved Code Promotion",
+                        checked = security.policy.allowCodePromotion,
+                        tag = "toggle_code_promotion"
+                    ) { viewModel.setCodePromotionAllowed(it) }
+                    CapabilityToggleRow(
+                        label = "Autonomous Experiential Learning",
+                        checked = security.policy.allowAutonomousLearning,
+                        tag = "toggle_autonomous_learning"
+                    ) { viewModel.setAutonomousLearningAllowed(it) }
+                    val budget = security.policy.resourceBudget
+                    Text(
+                        text = "Budgets/NPC: MaxAssets=${budget.maxAssetsPerNpc} · MaxCodeFiles=${budget.maxCodeFilesPerNpc} · MaxMem=${budget.maxMemoriesPerNpc} · MaxAI/hr=${budget.maxAiCallsPerHour} · RollbackDrop>${(budget.regressionRollbackThreshold * 100).toInt()}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ElectricAmber
+                    )
                 }
             }
         }

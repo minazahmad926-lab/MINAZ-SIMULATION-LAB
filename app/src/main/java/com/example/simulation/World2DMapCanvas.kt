@@ -10,7 +10,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import com.example.data.local.GeneratedAssetEntity
 import com.example.data.local.NpcProfileEntity
+import com.example.data.local.SettlementEntity
 import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.ElectricAmber
@@ -41,6 +43,8 @@ fun World2DMapCanvas(
     secondaryAgents: List<NpcProfileEntity> = emptyList(),
     activePath: List<Vector3f> = emptyList(),
     agentPaths: Map<String, List<Vector3f>> = emptyMap(),
+    generatedAssets: List<GeneratedAssetEntity> = emptyList(),
+    settlements: List<SettlementEntity> = emptyList(),
 ) {
     Canvas(
         modifier = modifier
@@ -147,6 +151,64 @@ fun World2DMapCanvas(
             )
         }
 
+        // Settlements
+        settlements.forEach { stl ->
+            val sx = mapX(stl.centerX.toFloat())
+            val sz = mapZ(stl.centerZ.toFloat())
+            val rPx = stl.radius.toFloat() * pxPerMeter
+            drawCircle(
+                color = NeonEmerald.copy(alpha = 0.07f),
+                radius = rPx,
+                center = Offset(sx, sz)
+            )
+            drawCircle(
+                color = NeonEmerald.copy(alpha = 0.45f),
+                radius = rPx,
+                center = Offset(sx, sz),
+                style = Stroke(width = 2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f))
+            )
+        }
+
+        // NPC-Created Houses, Vehicles, Tools, Machines & Infrastructure
+        generatedAssets.filter { it.status != "RETIRED" }.forEach { asset ->
+            val ax = mapX(asset.posX.toFloat())
+            val az = mapZ(asset.posZ.toFloat())
+            val wPx = (asset.width.toFloat() * pxPerMeter).coerceAtLeast(10f)
+            val dPx = (asset.depth.toFloat() * pxPerMeter).coerceAtLeast(10f)
+            val isBuilding = asset.status == "BUILDING"
+            val assetColor = when {
+                asset.status == "DAMAGED" -> AlertCrimson
+                isBuilding -> ElectricAmber
+                asset.assetType == "HOUSE" -> NeonEmerald
+                asset.assetType == "VEHICLE" -> Color(0xFF38BDF8)
+                asset.assetType == "MACHINE" || asset.assetType == "INFRASTRUCTURE" -> Color(0xFFC084FC)
+                else -> CyberCyan
+            }
+            if (asset.isVehicle) {
+                drawCircle(color = assetColor.copy(alpha = 0.25f), radius = 14f, center = Offset(ax, az))
+                drawCircle(color = assetColor, radius = 8f, center = Offset(ax, az))
+                val ayaw = asset.yawRadians.toFloat()
+                drawLine(
+                    color = Color.White,
+                    start = Offset(ax, az),
+                    end = Offset(ax - sin(ayaw) * 16f, az - cos(ayaw) * 16f),
+                    strokeWidth = 2.5f
+                )
+            } else {
+                drawRect(
+                    color = assetColor.copy(alpha = if (isBuilding) 0.22f else 0.45f),
+                    topLeft = Offset(ax - wPx / 2f, az - dPx / 2f),
+                    size = Size(wPx, dPx)
+                )
+                drawRect(
+                    color = assetColor,
+                    topLeft = Offset(ax - wPx / 2f, az - dPx / 2f),
+                    size = Size(wPx, dPx),
+                    style = Stroke(width = 2f)
+                )
+            }
+        }
+
         // Interactive Objects
         objects.forEach { obj ->
             val cx = mapX(obj.position.x)
@@ -233,15 +295,52 @@ fun World2DMapCanvas(
             style = Stroke(width = 1.5f)
         )
 
+        val morph = telemetry.morphology
+        val tintColor = runCatching {
+            Color(android.graphics.Color.parseColor(morph.chassisTintHex))
+        }.getOrDefault(CyberCyan)
+
         val npcColor = when {
             isHalted -> AlertCrimson
             telemetry.observerAttentionDetected -> ElectricAmber
-            else -> CyberCyan
+            else -> tintColor
         }
-        drawCircle(color = npcColor, radius = 11f, center = Offset(npcX, npcZ))
+        val bodyRadius = (11f * morph.torsoWidthScale).coerceIn(7f, 17f)
+        val stridePulse = (sin(telemetry.gaitPhase) * 2.5f).coerceIn(-3f, 3f)
 
-        val lookX = npcX - sin(telemetry.yawRadians) * 20f
-        val lookZ = npcZ - cos(telemetry.yawRadians) * 20f
+        // Locomotion gait cadence ring
+        drawCircle(
+            color = npcColor.copy(alpha = 0.28f),
+            radius = bodyRadius + 6f + abs(stridePulse),
+            center = Offset(npcX, npcZ),
+            style = Stroke(width = if (morph.chassis == NpcBodyChassis.ARMORED_SENTINEL) 3.5f else 1.8f)
+        )
+        // Chassis shape silhouette
+        when (morph.chassis) {
+            NpcBodyChassis.QUADRUPED_ROVER -> {
+                drawRect(
+                    color = npcColor,
+                    topLeft = Offset(npcX - bodyRadius, npcZ - bodyRadius * 0.85f),
+                    size = Size(bodyRadius * 2f, bodyRadius * 1.7f)
+                )
+            }
+            NpcBodyChassis.AERODYNAMIC_GLIDER -> {
+                val wingSpan = bodyRadius * 1.55f
+                drawLine(
+                    color = npcColor,
+                    start = Offset(npcX - cos(telemetry.yawRadians) * wingSpan, npcZ + sin(telemetry.yawRadians) * wingSpan),
+                    end = Offset(npcX + cos(telemetry.yawRadians) * wingSpan, npcZ - sin(telemetry.yawRadians) * wingSpan),
+                    strokeWidth = 5f
+                )
+                drawCircle(color = npcColor, radius = bodyRadius * 0.85f, center = Offset(npcX, npcZ))
+            }
+            else -> {
+                drawCircle(color = npcColor, radius = bodyRadius, center = Offset(npcX, npcZ))
+            }
+        }
+
+        val lookX = npcX - sin(telemetry.yawRadians) * (18f + bodyRadius * 0.4f)
+        val lookZ = npcZ - cos(telemetry.yawRadians) * (18f + bodyRadius * 0.4f)
         drawLine(
             color = Color.White,
             start = Offset(npcX, npcZ),

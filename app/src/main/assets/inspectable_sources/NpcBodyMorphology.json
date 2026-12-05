@@ -1,0 +1,17 @@
+{
+  "module": "NpcBodyMorphology",
+  "chassis": "STANDARD_HUMANOID",
+  "locomotionStyle": "BIPEDAL_WALK",
+  "heightScale": 1.0,
+  "torsoWidthScale": 1.0,
+  "limbLengthScale": 1.0,
+  "headScale": 1.0,
+  "strideCadence": 1.0,
+  "chassisTintHex": "#C7E0F5",
+  "adaptationReason": "Baseline standard humanoid chassis & bipedal gait.",
+  "ownerControlPolicy": {
+    "editableUnderOwnerControl": true,
+    "rollbackSupported": true,
+    "securityPermissionRequiredForBoundsEscalation": true
+  }
+}

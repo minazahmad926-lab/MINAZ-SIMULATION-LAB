@@ -33,13 +33,27 @@ class SourceCodeInspector(
             }
             is SourceInspectionBoundary.BoundaryCheck.Allowed -> {
                 try {
-                    val liveOverride = if (gate.normalizedAssetPath == "inspectable_sources/NpcBehaviorConfig.json") {
-                        java.io.File(context.filesDir, "primary_config/NpcBehaviorConfig.json")
-                    } else {
-                        null
+                    val liveFileName = when (gate.normalizedAssetPath) {
+                        "inspectable_sources/NpcBehaviorConfig.json" -> "NpcBehaviorConfig.json"
+                        "inspectable_sources/NpcBodyMorphology.json" -> "NpcBodyMorphology.json"
+                        "inspectable_sources/npc_agent.gd", "scripts/npc_agent.gd" -> "npc_agent.gd"
+                        "inspectable_sources/sandbox_evaluator.gd", "scripts/sandbox_evaluator.gd" -> "sandbox_evaluator.gd"
+                        else -> null
                     }
-                    val content = if (liveOverride != null && liveOverride.exists()) {
-                        liveOverride.readText()
+                    val liveOverride = liveFileName?.let { java.io.File(context.filesDir, "primary_config/$it") }
+                    val primaryModuleOverride = when {
+                        gate.normalizedAssetPath.startsWith("primary_modules/") ->
+                            java.io.File(context.filesDir, gate.normalizedAssetPath)
+                        liveFileName == "npc_agent.gd" -> {
+                            val promoted = java.io.File(context.filesDir, "primary_modules/npc_agent.gd")
+                            if (promoted.exists()) promoted else liveOverride
+                        }
+                        else -> liveOverride
+                    }
+                    val content = if (primaryModuleOverride != null && primaryModuleOverride.exists()) {
+                        primaryModuleOverride.readText()
+                    } else if (gate.normalizedAssetPath.startsWith("primary_modules/")) {
+                        "# Module '${gate.normalizedAssetPath}' has not been promoted by the Owner yet.\n# Generate and promote it via Self-Dev & Diff Review."
                     } else {
                         context.assets.open(gate.normalizedAssetPath)
                             .bufferedReader()

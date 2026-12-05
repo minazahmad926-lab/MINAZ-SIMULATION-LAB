@@ -54,6 +54,8 @@ fun NpcProfileScreen(viewModel: LabViewModel) {
     val selfModel by viewModel.selfModel.collectAsStateWithLifecycle()
     val memories by viewModel.memories.collectAsStateWithLifecycle()
     val config by viewModel.primaryConfig.collectAsStateWithLifecycle()
+    val security by viewModel.securityState.collectAsStateWithLifecycle()
+    val morph = telemetry.morphology
 
     Column(
         modifier = Modifier
@@ -82,6 +84,41 @@ fun NpcProfileScreen(viewModel: LabViewModel) {
                 LinearProgressIndicator(progress = { telemetry.awarenessLevel.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth(), color = ElectricAmber)
                 Text("Uncertainty Estimate: ${"%.0f".format(telemetry.uncertaintyEstimate * 100)}%", style = MaterialTheme.typography.labelSmall)
                 LinearProgressIndicator(progress = { telemetry.uncertaintyEstimate.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth(), color = CyberCyan)
+            }
+        }
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Dynamic Body Structure & Locomotion", style = MaterialTheme.typography.titleSmall, color = CyberCyan)
+                    Text(morph.chassisTintHex, style = MaterialTheme.typography.labelSmall, color = ElectricAmber)
+                }
+                Text("Chassis: ${morph.chassis.label}", style = MaterialTheme.typography.bodyMedium, color = NeonEmerald)
+                Text(
+                    "Locomotion: ${morph.locomotionStyle.label} (x${"%.2f".format(morph.locomotionStyle.speedMultiplier)} speed · cadence ${"%.2f".format(morph.strideCadence)})",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    "Dimensions: Height ${"%.2f".format(morph.heightScale)} · Torso ${"%.2f".format(morph.torsoWidthScale)} · Limbs ${"%.2f".format(morph.limbLengthScale)} · Head ${"%.2f".format(morph.headScale)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text("Adaptation Reason: ${morph.adaptationReason}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(4.dp))
+                Button(
+                    onClick = { viewModel.triggerAutonomousSelfAdaptation() },
+                    enabled = security.policy.canRunSimulation && security.policy.allowSandboxSelfMod,
+                    colors = ButtonDefaults.buttonColors(containerColor = CyberCyan, contentColor = ObsidianVoid),
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("trigger_self_adapt_button")
+                ) {
+                    Icon(Icons.Default.AssistWalker, contentDescription = "Adapt NPC morphology and gait", modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Trigger Autonomous Self-Adaptation")
+                }
             }
         }
 

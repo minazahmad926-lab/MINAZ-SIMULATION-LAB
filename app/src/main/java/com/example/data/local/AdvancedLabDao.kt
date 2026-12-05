@@ -88,6 +88,9 @@ interface AdvancedLabDao {
     @Query("SELECT * FROM npc_relationships WHERE ownerUid = :uid ORDER BY updatedAtMs DESC")
     fun observeRelationships(uid: String): Flow<List<NpcRelationshipEntity>>
 
+    @Query("SELECT * FROM npc_relationships WHERE ownerUid = :uid ORDER BY updatedAtMs DESC")
+    suspend fun getRelationshipsOnce(uid: String): List<NpcRelationshipEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertRelationship(relationship: NpcRelationshipEntity)
 

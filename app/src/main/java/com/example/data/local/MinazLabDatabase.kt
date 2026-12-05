@@ -35,13 +35,21 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MemoryRelationEntity::class,
         MemoryRetrievalLogEntity::class,
         WorldSnapshotEntity::class,
+        NpcPersonalityProfileEntity::class,
+        GeneratedAssetEntity::class,
+        ResourceInventoryEntity::class,
+        EconomicTransactionEntity::class,
+        SettlementEntity::class,
+        ConstructionTaskEntity::class,
+        CodeArtifactProposalEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class MinazLabDatabase : RoomDatabase() {
     abstract fun labDao(): MinazLabDao
     abstract fun advancedDao(): AdvancedLabDao
+    abstract fun civilizationDao(): CivilizationDao
 
     companion object {
         @Volatile
@@ -371,6 +379,122 @@ abstract class MinazLabDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `npc_personality_profiles` (
+                        `npcId` TEXT NOT NULL, `ownerUid` TEXT NOT NULL, `archetype` TEXT NOT NULL,
+                        `curiosity` REAL NOT NULL, `creativity` REAL NOT NULL, `caution` REAL NOT NULL,
+                        `cooperativeness` REAL NOT NULL, `analyticalBias` REAL NOT NULL, `thriftiness` REAL NOT NULL,
+                        `settlementId` TEXT, `homeAssetId` TEXT, `drivingVehicleId` TEXT,
+                        `completedGoalCount` INTEGER NOT NULL, `failedGoalCount` INTEGER NOT NULL,
+                        `stagnationCounter` INTEGER NOT NULL, `updatedAtMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`npcId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_npc_personality_profiles_ownerUid` ON `npc_personality_profiles` (`ownerUid`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `generated_assets` (
+                        `id` TEXT NOT NULL, `ownerUid` TEXT NOT NULL, `creatorNpcId` TEXT NOT NULL,
+                        `settlementId` TEXT, `assetType` TEXT NOT NULL, `title` TEXT NOT NULL,
+                        `objective` TEXT NOT NULL, `designConcept` TEXT NOT NULL,
+                        `componentsJson` TEXT NOT NULL, `materialsJson` TEXT NOT NULL, `featureVectorJson` TEXT NOT NULL,
+                        `posX` REAL NOT NULL, `posY` REAL NOT NULL, `posZ` REAL NOT NULL, `yawRadians` REAL NOT NULL,
+                        `width` REAL NOT NULL, `height` REAL NOT NULL, `depth` REAL NOT NULL, `massKg` REAL NOT NULL,
+                        `integrityScore` REAL NOT NULL, `structuralValid` INTEGER NOT NULL, `collisionValid` INTEGER NOT NULL,
+                        `noveltyScore` REAL NOT NULL, `efficiencyScore` REAL NOT NULL, `constructionProgress` REAL NOT NULL,
+                        `status` TEXT NOT NULL, `isVehicle` INTEGER NOT NULL,
+                        `vehicleSpeed` REAL NOT NULL, `vehicleMaxSpeed` REAL NOT NULL, `vehicleSteeringRate` REAL NOT NULL,
+                        `vehicleFuel` REAL NOT NULL, `vehicleWear` REAL NOT NULL, `vehicleCargoCapacity` INTEGER NOT NULL,
+                        `driverNpcId` TEXT, `version` INTEGER NOT NULL,
+                        `createdAtMs` INTEGER NOT NULL, `updatedAtMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_generated_assets_ownerUid_creatorNpcId` ON `generated_assets` (`ownerUid`, `creatorNpcId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_generated_assets_ownerUid_assetType` ON `generated_assets` (`ownerUid`, `assetType`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `resource_inventories` (
+                        `id` TEXT NOT NULL, `ownerUid` TEXT NOT NULL, `holderId` TEXT NOT NULL,
+                        `holderType` TEXT NOT NULL, `alloyUnits` REAL NOT NULL, `crystalUnits` REAL NOT NULL,
+                        `energyCells` REAL NOT NULL, `timberUnits` REAL NOT NULL, `dataShards` REAL NOT NULL,
+                        `credits` REAL NOT NULL, `updatedAtMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_resource_inventories_ownerUid_holderId` ON `resource_inventories` (`ownerUid`, `holderId`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `economic_transactions` (
+                        `id` TEXT NOT NULL, `ownerUid` TEXT NOT NULL, `fromHolderId` TEXT NOT NULL,
+                        `toHolderId` TEXT NOT NULL, `txType` TEXT NOT NULL, `resourceType` TEXT NOT NULL,
+                        `amount` REAL NOT NULL, `unitValue` REAL NOT NULL, `relatedAssetId` TEXT,
+                        `summary` TEXT NOT NULL, `createdAtMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_economic_transactions_ownerUid_createdAtMs` ON `economic_transactions` (`ownerUid`, `createdAtMs`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `settlements` (
+                        `id` TEXT NOT NULL, `ownerUid` TEXT NOT NULL, `name` TEXT NOT NULL,
+                        `founderNpcId` TEXT NOT NULL, `centerX` REAL NOT NULL, `centerZ` REAL NOT NULL,
+                        `radius` REAL NOT NULL, `memberNpcIdsJson` TEXT NOT NULL, `sharedAssetIdsJson` TEXT NOT NULL,
+                        `governanceType` TEXT NOT NULL, `prosperityScore` REAL NOT NULL,
+                        `tickFounded` INTEGER NOT NULL, `createdAtMs` INTEGER NOT NULL, `updatedAtMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_settlements_ownerUid` ON `settlements` (`ownerUid`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `construction_tasks` (
+                        `id` TEXT NOT NULL, `ownerUid` TEXT NOT NULL, `assetId` TEXT NOT NULL,
+                        `leadNpcId` TEXT NOT NULL, `helperNpcIdsJson` TEXT NOT NULL, `stageLabel` TEXT NOT NULL,
+                        `workCompleted` REAL NOT NULL, `workRequired` REAL NOT NULL,
+                        `resourceCostSummary` TEXT NOT NULL, `status` TEXT NOT NULL,
+                        `createdAtMs` INTEGER NOT NULL, `updatedAtMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_construction_tasks_ownerUid_status` ON `construction_tasks` (`ownerUid`, `status`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `code_artifact_proposals` (
+                        `id` TEXT NOT NULL, `ownerUid` TEXT NOT NULL, `authorNpcId` TEXT NOT NULL,
+                        `capabilityGap` TEXT NOT NULL, `designSpec` TEXT NOT NULL, `targetFilePath` TEXT NOT NULL,
+                        `artifactType` TEXT NOT NULL, `isSecuritySensitive` INTEGER NOT NULL,
+                        `originalContent` TEXT NOT NULL, `proposedContent` TEXT NOT NULL,
+                        `unifiedDiff` TEXT NOT NULL, `unitTestContent` TEXT NOT NULL, `docSummary` TEXT NOT NULL,
+                        `staticAnalysisPassed` INTEGER NOT NULL, `staticAnalysisNotes` TEXT NOT NULL,
+                        `testPassedCount` INTEGER NOT NULL, `testTotalCount` INTEGER NOT NULL, `testReport` TEXT NOT NULL,
+                        `baselineScore` REAL NOT NULL, `candidateScore` REAL NOT NULL, `performanceDelta` REAL NOT NULL,
+                        `status` TEXT NOT NULL, `ownerSignature` TEXT, `regressionCount` INTEGER NOT NULL,
+                        `createdAtMs` INTEGER NOT NULL, `updatedAtMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_code_artifact_proposals_ownerUid_status` ON `code_artifact_proposals` (`ownerUid`, `status`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_code_artifact_proposals_ownerUid_authorNpcId` ON `code_artifact_proposals` (`ownerUid`, `authorNpcId`)")
+            }
+        }
+
         fun getInstance(context: Context): MinazLabDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -378,7 +502,7 @@ abstract class MinazLabDatabase : RoomDatabase() {
                     MinazLabDatabase::class.java,
                     "minaz_sim_lab.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }

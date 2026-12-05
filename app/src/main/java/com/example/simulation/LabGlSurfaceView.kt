@@ -6,7 +6,10 @@ import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import android.util.AttributeSet
 import android.view.MotionEvent
+import com.example.creation.ProceduralComponent3D
+import com.example.data.local.GeneratedAssetEntity
 import com.example.data.local.NpcProfileEntity
+import com.example.data.local.SettlementEntity
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -49,6 +52,10 @@ class LabGlSurfaceView @JvmOverloads constructor(
     private var secondaryAgentsProvider: () -> List<NpcProfileEntity> = { emptyList() }
     @Volatile
     private var activePathProvider: () -> List<Vector3f> = { emptyList() }
+    @Volatile
+    private var generatedAssetsProvider: () -> List<GeneratedAssetEntity> = { emptyList() }
+    @Volatile
+    private var settlementsProvider: () -> List<SettlementEntity> = { emptyList() }
 
     private val renderer: Lab3DRenderer
     private var previousX = 0f
@@ -70,6 +77,8 @@ class LabGlSurfaceView @JvmOverloads constructor(
                 isHaltedProvider = { isHaltedProvider() },
                 secondaryAgentsProvider = { secondaryAgentsProvider() },
                 activePathProvider = { activePathProvider() },
+                generatedAssetsProvider = { generatedAssetsProvider() },
+                settlementsProvider = { settlementsProvider() },
             )
             setRenderer(renderer)
             renderMode = RENDERMODE_CONTINUOUSLY
@@ -85,6 +94,8 @@ class LabGlSurfaceView @JvmOverloads constructor(
                 isHaltedProvider = { false },
                 secondaryAgentsProvider = { emptyList() },
                 activePathProvider = { emptyList() },
+                generatedAssetsProvider = { emptyList() },
+                settlementsProvider = { emptyList() },
             )
         }
         contentDescription = "Interactive 3D Virtual City and NPC simulation viewport"
@@ -101,6 +112,8 @@ class LabGlSurfaceView @JvmOverloads constructor(
         isHaltedProvider: () -> Boolean,
         secondaryAgentsProvider: () -> List<NpcProfileEntity> = { emptyList() },
         activePathProvider: () -> List<Vector3f> = { emptyList() },
+        generatedAssetsProvider: () -> List<GeneratedAssetEntity> = { emptyList() },
+        settlementsProvider: () -> List<SettlementEntity> = { emptyList() },
     ) {
         this.telemetryProvider = telemetryProvider
         this.beaconsProvider = beaconsProvider
@@ -112,6 +125,8 @@ class LabGlSurfaceView @JvmOverloads constructor(
         this.isHaltedProvider = isHaltedProvider
         this.secondaryAgentsProvider = secondaryAgentsProvider
         this.activePathProvider = activePathProvider
+        this.generatedAssetsProvider = generatedAssetsProvider
+        this.settlementsProvider = settlementsProvider
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -166,6 +181,8 @@ private class Lab3DRenderer(
     private val isHaltedProvider: () -> Boolean,
     private val secondaryAgentsProvider: () -> List<NpcProfileEntity>,
     private val activePathProvider: () -> List<Vector3f>,
+    private val generatedAssetsProvider: () -> List<GeneratedAssetEntity>,
+    private val settlementsProvider: () -> List<SettlementEntity>,
 ) : GLSurfaceView.Renderer {
 
     @Volatile var orbitYawDeg = 35f
@@ -338,29 +355,96 @@ private class Lab3DRenderer(
             )
         }
 
-        // 8. NPC Agent torso + visor + awareness halo
+        // 8. Articulated Primary NPC Agent (Morphology & Locomotion Driven)
         val npcX = telemetry.position.x
+        val npcY = telemetry.position.y
         val npcZ = telemetry.position.z
         val npcYawDeg = Math.toDegrees(telemetry.yawRadians.toDouble()).toFloat()
+        val morph = telemetry.morphology
+        val loc = morph.locomotionStyle
+        val gait = telemetry.gaitPhase
 
-        val bodyR = if (halted) 0.92f else 0.78f
-        val bodyG = if (halted) 0.22f else 0.88f
-        val bodyB = if (halted) 0.25f else 0.96f
-        drawBox(npcX, 0.8f, npcZ, 0.72f, 1.45f, 0.72f, npcYawDeg, bodyR, bodyG, bodyB)
-
+        val (tintR, tintG, tintB) = if (halted) {
+            Triple(0.92f, 0.22f, 0.25f)
+        } else {
+            parseHexRgb(morph.chassisTintHex)
+        }
         val visorR = if (telemetry.observerAttentionDetected) 1.0f else 0.98f
-        val visorG = if (telemetry.observerAttentionDetected) 0.45f else 0.75f
+        val visorG = if (telemetry.observerAttentionDetected) 0.42f else 0.78f
         val visorB = 0.18f
-        drawBox(npcX, 1.25f, npcZ, 0.82f, 0.20f, 0.82f, npcYawDeg, visorR, visorG, visorB)
 
-        val ringScale = (1.1f + telemetry.awarenessLevel * 0.65f) + sin(pulsePhase * 2f) * 0.10f
+        val hS = morph.heightScale
+        val wS = morph.torsoWidthScale
+        val lS = morph.limbLengthScale
+        val headS = morph.headScale
+
+        val swingAmpDeg = when (loc) {
+            LocomotionStyle.SPRINT_STRIDE -> 44f
+            LocomotionStyle.BIPEDAL_WALK -> 26f
+            LocomotionStyle.STEALTH_CROUCH -> 16f
+            LocomotionStyle.QUADRUPED_GAIT -> 34f
+            LocomotionStyle.HOVER_GLIDE -> 8f
+        }
+        val swingDeg = sin(gait) * swingAmpDeg
+        val leanDeg = when (loc) {
+            LocomotionStyle.SPRINT_STRIDE -> -12f
+            LocomotionStyle.STEALTH_CROUCH -> -18f
+            LocomotionStyle.HOVER_GLIDE -> -9f
+            LocomotionStyle.QUADRUPED_GAIT -> 0f
+            LocomotionStyle.BIPEDAL_WALK -> -3f
+        }
+
+        if (morph.chassis == NpcBodyChassis.QUADRUPED_ROVER || loc == LocomotionStyle.QUADRUPED_GAIT) {
+            val bodyY = (npcY - 0.18f * hS).coerceAtLeast(0.32f)
+            drawArticulatedPart(npcX, bodyY, npcZ, npcYawDeg, 0f, 0f, 0f, 0.68f * wS, 0.38f * hS, 0.92f, 0f, tintR, tintG, tintB)
+            drawArticulatedPart(npcX, bodyY, npcZ, npcYawDeg, 0f, 0.26f * hS, -0.44f, 0.36f * headS, 0.26f * headS, 0.34f * headS, 0f, tintR * 0.9f, tintG * 0.9f, tintB)
+            drawArticulatedPart(npcX, bodyY, npcZ, npcYawDeg, 0f, 0.28f * hS, -0.58f, 0.34f * headS, 0.10f, 0.14f, 0f, visorR, visorG, visorB)
+            val legH = 0.48f * lS * hS
+            drawArticulatedPart(npcX, bodyY, npcZ, npcYawDeg, -0.34f * wS, -0.24f * hS, -0.32f, 0.14f, legH, 0.16f, swingDeg, tintR * 0.72f, tintG * 0.72f, tintB * 0.85f)
+            drawArticulatedPart(npcX, bodyY, npcZ, npcYawDeg, 0.34f * wS, -0.24f * hS, -0.32f, 0.14f, legH, 0.16f, -swingDeg, tintR * 0.72f, tintG * 0.72f, tintB * 0.85f)
+            drawArticulatedPart(npcX, bodyY, npcZ, npcYawDeg, -0.34f * wS, -0.24f * hS, 0.32f, 0.14f, legH, 0.16f, -swingDeg, tintR * 0.72f, tintG * 0.72f, tintB * 0.85f)
+            drawArticulatedPart(npcX, bodyY, npcZ, npcYawDeg, 0.34f * wS, -0.24f * hS, 0.32f, 0.14f, legH, 0.16f, swingDeg, tintR * 0.72f, tintG * 0.72f, tintB * 0.85f)
+        } else if (morph.chassis == NpcBodyChassis.AERODYNAMIC_GLIDER || loc == LocomotionStyle.HOVER_GLIDE) {
+            val hoverY = npcY + 0.12f
+            drawArticulatedPart(npcX, hoverY, npcZ, npcYawDeg, 0f, 0f, 0f, 0.50f * wS, 0.56f * hS, 0.68f, leanDeg, tintR, tintG, tintB)
+            drawArticulatedPart(npcX, hoverY, npcZ, npcYawDeg, 0f, 0.38f * hS, -0.10f, 0.36f * headS, 0.30f * headS, 0.36f * headS, 0f, tintR, tintG, tintB)
+            drawArticulatedPart(npcX, hoverY, npcZ, npcYawDeg, 0f, 0.40f * hS, -0.26f, 0.38f * headS, 0.11f, 0.14f, 0f, visorR, visorG, visorB)
+            // Swept aerodynamic wings & hover pods
+            drawArticulatedPart(npcX, hoverY, npcZ, npcYawDeg, -0.52f * wS, 0.04f, 0.08f, 0.58f * lS, 0.08f, 0.42f, -swingDeg * 0.5f, 0.14f, 0.86f, 0.92f)
+            drawArticulatedPart(npcX, hoverY, npcZ, npcYawDeg, 0.52f * wS, 0.04f, 0.08f, 0.58f * lS, 0.08f, 0.42f, swingDeg * 0.5f, 0.14f, 0.86f, 0.92f)
+            drawArticulatedPart(npcX, hoverY, npcZ, npcYawDeg, -0.22f * wS, -0.34f * hS, 0.12f, 0.16f, 0.30f * lS, 0.22f, -15f, tintR * 0.8f, tintG * 0.8f, tintB)
+            drawArticulatedPart(npcX, hoverY, npcZ, npcYawDeg, 0.22f * wS, -0.34f * hS, 0.12f, 0.16f, 0.30f * lS, 0.22f, -15f, tintR * 0.8f, tintG * 0.8f, tintB)
+        } else {
+            // Articulated Humanoid / Agile Scout / Reinforced Sentinel
+            val crouchOffset = if (loc == LocomotionStyle.STEALTH_CROUCH) -0.18f else 0f
+            val torsoCenterY = (0.78f * hS + crouchOffset).coerceAtLeast(0.42f)
+            val torsoH = 0.68f * hS
+            val legH = 0.54f * lS * hS
+            drawArticulatedPart(npcX, torsoCenterY, npcZ, npcYawDeg, 0f, 0f, 0f, 0.54f * wS, torsoH, 0.38f * wS, leanDeg, tintR, tintG, tintB)
+            drawArticulatedPart(npcX, torsoCenterY, npcZ, npcYawDeg, 0f, torsoH * 0.66f, 0f, 0.36f * headS, 0.34f * headS, 0.36f * headS, 0f, tintR, tintG, tintB)
+            drawArticulatedPart(npcX, torsoCenterY, npcZ, npcYawDeg, 0f, torsoH * 0.68f, -0.17f * headS, 0.38f * headS, 0.12f, 0.12f, 0f, visorR, visorG, visorB)
+
+            if (morph.chassis == NpcBodyChassis.ARMORED_SENTINEL) {
+                drawArticulatedPart(npcX, torsoCenterY, npcZ, npcYawDeg, -0.38f * wS, torsoH * 0.36f, 0f, 0.24f * wS, 0.22f, 0.42f * wS, 0f, 0.96f, 0.68f, 0.16f)
+                drawArticulatedPart(npcX, torsoCenterY, npcZ, npcYawDeg, 0.38f * wS, torsoH * 0.36f, 0f, 0.24f * wS, 0.22f, 0.42f * wS, 0f, 0.96f, 0.68f, 0.16f)
+            }
+
+            // Arms
+            drawArticulatedPart(npcX, torsoCenterY, npcZ, npcYawDeg, -0.36f * wS, 0.02f, 0f, 0.14f, 0.50f * lS * hS, 0.16f, -swingDeg * 0.85f, tintR * 0.82f, tintG * 0.85f, tintB)
+            drawArticulatedPart(npcX, torsoCenterY, npcZ, npcYawDeg, 0.36f * wS, 0.02f, 0f, 0.14f, 0.50f * lS * hS, 0.16f, swingDeg * 0.85f, tintR * 0.82f, tintG * 0.85f, tintB)
+            // Legs
+            drawArticulatedPart(npcX, torsoCenterY, npcZ, npcYawDeg, -0.16f * wS, -(torsoH * 0.5f + legH * 0.45f), 0f, 0.18f * wS, legH, 0.20f, swingDeg, tintR * 0.72f, tintG * 0.76f, tintB * 0.90f)
+            drawArticulatedPart(npcX, torsoCenterY, npcZ, npcYawDeg, 0.16f * wS, -(torsoH * 0.5f + legH * 0.45f), 0f, 0.18f * wS, legH, 0.20f, -swingDeg, tintR * 0.72f, tintG * 0.76f, tintB * 0.90f)
+        }
+
+        val ringScale = ((1.05f + telemetry.awarenessLevel * 0.55f) * (0.85f + 0.25f * wS)) + sin(pulsePhase * 2f) * 0.10f
         drawBox(
             npcX, 0.08f, npcZ,
             ringScale, 0.08f, ringScale,
             -npcYawDeg,
-            if (halted) 0.95f else 0.1f,
-            if (halted) 0.22f else 0.88f,
-            if (halted) 0.25f else 0.95f
+            if (halted) 0.95f else tintR,
+            if (halted) 0.22f else tintG,
+            if (halted) 0.25f else tintB
         )
 
         // 9. A* Active Path Waypoint Markers
@@ -378,6 +462,59 @@ private class Lab3DRenderer(
             val pb = if (peer.frozen) 0.24f else 0.98f
             drawBox(px, 0.72f, pz, 0.64f, 1.32f, 0.64f, pYaw, pr, pg, pb)
             drawBox(px, 1.15f, pz, 0.74f, 0.18f, 0.74f, pYaw, 0.2f, 0.95f, 0.68f)
+        }
+
+        // 11. Settlements & NPC-Created 3D Houses / Vehicles / Tools / Machines
+        for (settlement in settlementsProvider()) {
+            val sx = settlement.centerX.toFloat()
+            val sz = settlement.centerZ.toFloat()
+            val sr = settlement.radius.toFloat().coerceIn(2.0f, 6.5f)
+            // Corner settlement beacon markers
+            val offsets = listOf(-sr to -sr, sr to -sr, -sr to sr, sr to sr)
+            for ((ox, oz) in offsets) {
+                drawBox((sx + ox).coerceIn(-9.5f, 9.5f), 0.35f, (sz + oz).coerceIn(-9.5f, 9.5f), 0.16f, 0.70f, 0.16f, 0f, 0.22f, 0.85f, 0.62f)
+            }
+        }
+
+        for (asset in generatedAssetsProvider()) {
+            if (asset.status == "RETIRED") continue
+            val ax = asset.posX.toFloat()
+            val az = asset.posZ.toFloat()
+            val aYawDeg = Math.toDegrees(asset.yawRadians).toFloat()
+            val buildScale = asset.constructionProgress.toFloat().coerceIn(0.25f, 1.0f)
+            val parts = ProceduralComponent3D.parseList(asset.componentsJson)
+            if (parts.isEmpty()) {
+                val h = (asset.height.toFloat() * buildScale).coerceAtLeast(0.25f)
+                drawBox(ax, h * 0.5f, az, asset.width.toFloat(), h, asset.depth.toFloat(), aYawDeg, 0.20f, 0.78f, 0.92f)
+            } else {
+                for (part in parts) {
+                    val (mr, mg, mb) = parseHexRgb(part.material.hexColor)
+                    val isBuilding = asset.status == "BUILDING"
+                    val r = if (isBuilding) mr * 0.6f + 0.35f else mr
+                    val g = if (isBuilding) mg * 0.6f + 0.25f else mg
+                    val b = if (isBuilding) mb * 0.4f else mb
+                    drawArticulatedPart(
+                        rootX = ax,
+                        rootY = 0f,
+                        rootZ = az,
+                        rootYawDeg = aYawDeg,
+                        localX = part.offsetX,
+                        localY = part.offsetY * buildScale,
+                        localZ = part.offsetZ,
+                        sx = part.sizeX,
+                        sy = (part.sizeY * buildScale).coerceAtLeast(0.06f),
+                        sz = part.sizeZ,
+                        localPitchDeg = 0f,
+                        r = r.coerceIn(0.1f, 1f),
+                        g = g.coerceIn(0.1f, 1f),
+                        b = b.coerceIn(0.1f, 1f),
+                    )
+                }
+            }
+            if (asset.isVehicle && asset.driverNpcId != null) {
+                // Active rover headlight bar
+                drawArticulatedPart(ax, 0.42f, az, aYawDeg, 0f, 0f, -asset.depth.toFloat() * 0.52f, asset.width.toFloat() * 0.6f, 0.08f, 0.06f, 0f, 0.98f, 0.92f, 0.35f)
+            }
         }
 
         GLES20.glDisableVertexAttribArray(posHandle)
@@ -401,6 +538,45 @@ private class Lab3DRenderer(
         GLES20.glUniform4f(colorHandle, r, g, b, 1.0f)
         GLES20.glVertexAttribPointer(posHandle, 3, GLES20.GL_FLOAT, false, 12, cubeBuffer)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 36)
+    }
+
+    private fun drawArticulatedPart(
+        rootX: Float, rootY: Float, rootZ: Float,
+        rootYawDeg: Float,
+        localX: Float, localY: Float, localZ: Float,
+        sx: Float, sy: Float, sz: Float,
+        localPitchDeg: Float,
+        r: Float, g: Float, b: Float
+    ) {
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, rootX, rootY, rootZ)
+        if (rootYawDeg != 0f) {
+            Matrix.rotateM(modelMatrix, 0, rootYawDeg, 0f, 1f, 0f)
+        }
+        Matrix.translateM(modelMatrix, 0, localX, localY, localZ)
+        if (localPitchDeg != 0f) {
+            Matrix.rotateM(modelMatrix, 0, localPitchDeg, 1f, 0f, 0f)
+        }
+        Matrix.scaleM(modelMatrix, 0, sx, sy, sz)
+        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+
+        GLES20.glUniformMatrix4fv(mvpHandle, 1, false, mvpMatrix, 0)
+        GLES20.glUniform4f(colorHandle, r, g, b, 1.0f)
+        GLES20.glVertexAttribPointer(posHandle, 3, GLES20.GL_FLOAT, false, 12, cubeBuffer)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 36)
+    }
+
+    private fun parseHexRgb(hex: String): Triple<Float, Float, Float> {
+        return try {
+            val clean = hex.removePrefix("#")
+            val parsed = clean.toLong(16).toInt()
+            val r = ((parsed shr 16) and 0xFF) / 255f
+            val g = ((parsed shr 8) and 0xFF) / 255f
+            val b = (parsed and 0xFF) / 255f
+            Triple(r.coerceIn(0.15f, 1f), g.coerceIn(0.15f, 1f), b.coerceIn(0.15f, 1f))
+        } catch (_: Exception) {
+            Triple(0.78f, 0.88f, 0.96f)
+        }
     }
 
     private fun compileShader(type: Int, code: String): Int {

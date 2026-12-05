@@ -63,13 +63,23 @@ fun CodeModificationLabScreen(viewModel: LabViewModel) {
     val proposals by viewModel.proposals.collectAsStateWithLifecycle()
 
     var goalInput by remember { mutableStateOf("") }
-    var targetModule by remember { mutableStateOf("npc_agent.gd") }
+    var adaptationHint by remember { mutableStateOf("") }
+    var secRuleInput by remember { mutableStateOf("") }
+    var secJustifyInput by remember { mutableStateOf("") }
+    var targetModule by remember { mutableStateOf("NpcBodyMorphology.json") }
     var speedSlider by remember(config.patrolSpeed) { mutableFloatStateOf(config.patrolSpeed) }
     var sensorSlider by remember(config.sensorRange) { mutableFloatStateOf(config.sensorRange) }
     var curiositySlider by remember(config.curiosityWeight) { mutableFloatStateOf(config.curiosityWeight) }
     var customRule by remember(config.behaviorRuleCode) { mutableStateOf(config.behaviorRuleCode) }
 
-    val modules = listOf("npc_agent.gd", "sandbox_evaluator.gd", "NpcBehaviorConfig.json", "OwnerSecurityController.kt")
+    val modules = listOf(
+        "NpcBodyMorphology.json",
+        "npc_agent.gd",
+        "sandbox_evaluator.gd",
+        "NpcBehaviorConfig.json",
+        "security_policy_request.json",
+        "OwnerSecurityController.kt",
+    )
 
     Column(
         modifier = Modifier
@@ -80,10 +90,102 @@ fun CodeModificationLabScreen(viewModel: LabViewModel) {
     ) {
         Text("Code Modification Laboratory", style = MaterialTheme.typography.headlineSmall, color = CyberCyan)
         Text(
-            text = "12-Step Pipeline: Propose -> Record -> Static Scan -> Permission & Policy Firewall -> Isolated Sandbox Benchmark -> Compare -> Owner Approval & Rollback Snapshot.",
+            text = "12-Step Pipeline: Safe Owner-controlled files auto-adapt with instant rollback; Security-scoped changes always require explicit Owner permission.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+
+        // Mode 0: Autonomous Self-Adaptation & Safe File Sync
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Mode 0: Autonomous Self-Adaptation", style = MaterialTheme.typography.titleMedium, color = NeonEmerald)
+                    Text(
+                        text = if (security.policy.allowNpcSafeAutoUpdate) "AUTO-APPLY ACTIVE" else "QUEUE ONLY",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (security.policy.allowNpcSafeAutoUpdate) NeonEmerald else ElectricAmber
+                    )
+                }
+                Text(
+                    text = "Active Chassis: ${config.morphology.chassis.label} · ${config.morphology.locomotionStyle.label}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = CyberCyan
+                )
+                Text(
+                    text = "Owner-controlled live files: NpcBodyMorphology.json, NpcBehaviorConfig.json, npc_agent.gd, sandbox_evaluator.gd",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = adaptationHint,
+                    onValueChange = { adaptationHint = it },
+                    label = { Text("Adaptation hint (e.g., Agile Scout for storm, Hover Frame)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("self_adapt_hint_input")
+                )
+                Button(
+                    onClick = { viewModel.triggerAutonomousSelfAdaptation(adaptationHint) },
+                    enabled = security.policy.canRunSimulation && security.policy.allowSandboxSelfMod,
+                    colors = ButtonDefaults.buttonColors(containerColor = NeonEmerald, contentColor = ObsidianVoid),
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("auto_adapt_body_gait_button")
+                ) {
+                    Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Auto-Adapt Body & Gait")
+                }
+            }
+        }
+
+        // Security Permission Request (Owner Required)
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Security Permission Request (Owner Required)", style = MaterialTheme.typography.titleMedium, color = AlertCrimson)
+                Text(
+                    text = "Any security, permission, firewall, or boundary modification is held until Owner signs in Approval Center.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = secRuleInput,
+                    onValueChange = { secRuleInput = it },
+                    label = { Text("Requested security / boundary rule change") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("security_request_rule_input")
+                )
+                OutlinedTextField(
+                    value = secJustifyInput,
+                    onValueChange = { secJustifyInput = it },
+                    label = { Text("Operational justification for Owner review") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("security_request_justification_input")
+                )
+                OutlinedButton(
+                    onClick = {
+                        viewModel.submitSecurityPermissionRequest(secRuleInput, secJustifyInput)
+                        secRuleInput = ""
+                        secJustifyInput = ""
+                    },
+                    enabled = secRuleInput.isNotBlank() && security.policy.canRunSimulation,
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("submit_security_permission_request_button")
+                ) {
+                    Icon(Icons.Default.Approval, contentDescription = null, tint = ElectricAmber, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Request Owner Permission")
+                }
+            }
+        }
 
         // Autonomous AI Sandbox Synthesis
         Card(
@@ -278,15 +380,27 @@ fun ModificationApprovalScreen(viewModel: LabViewModel) {
             }
         } else {
             items(pending, key = { it.id }) { prop ->
+                val isSecurityReq = prop.mode == "SECURITY_PERMISSION_REQUEST"
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (isSecurityReq) {
+                            Text(
+                                text = "OWNER PERMISSION REQUIRED · SECURITY",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AlertCrimson
+                            )
+                        }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(prop.targetModule, style = MaterialTheme.typography.labelMedium, color = ElectricAmber)
-                            Text("Fitness ${"%.2f".format(prop.sandboxFitness)}", style = MaterialTheme.typography.labelSmall, color = NeonEmerald)
+                            Text(
+                                text = if (isSecurityReq) "SECURITY GATE" else "Fitness ${"%.2f".format(prop.sandboxFitness)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isSecurityReq) AlertCrimson else NeonEmerald
+                            )
                         }
                         Text(prop.summary, style = MaterialTheme.typography.bodyMedium)
                         Text(
@@ -327,8 +441,9 @@ fun ModificationApprovalScreen(viewModel: LabViewModel) {
 
         items(history.take(15), key = { it.id }) { prop ->
             val color = when {
-                !prop.firewallPassed || prop.status == "REJECTED" -> AlertCrimson
+                !prop.firewallPassed || prop.status == "REJECTED" || prop.status == "BLOCKED_BY_FIREWALL" -> AlertCrimson
                 prop.status == "APPROVED" -> NeonEmerald
+                prop.status == "AUTO_APPLIED_UNDER_OWNER_CONTROL" -> CyberCyan
                 else -> ElectricAmber
             }
             Card(

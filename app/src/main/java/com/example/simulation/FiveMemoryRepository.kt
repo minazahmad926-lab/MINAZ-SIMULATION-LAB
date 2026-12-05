@@ -138,10 +138,26 @@ class FiveMemoryRepository(
         if (tier == MemoryTier.WORKING) {
             dao.trimWorkingMemoryForNpc(ownerUid, npcId, maxKeep = 12)
         }
+        enforceRetentionCap(ownerUid, npcId, maxMemories = 120)
         if (syncToCloud) {
             firestoreSync.upsertMemory(entity)
         }
         return entity
+    }
+
+    suspend fun enforceRetentionCap(ownerUid: String, npcId: String, maxMemories: Int = 120): Int {
+        val all = dao.getMemoriesForNpcOnce(ownerUid, npcId)
+        if (all.size <= maxMemories) return 0
+        val excess = all.size - maxMemories
+        val victims = all
+            .sortedWith(
+                compareBy<NpcMemoryEntity> { it.tier == MemoryTier.REFLECTIVE.name }
+                    .thenBy { it.salience }
+                    .thenBy { it.updatedAtMs }
+            )
+            .take(excess)
+        victims.forEach { dao.deleteMemory(it.id, ownerUid) }
+        return victims.size
     }
 
     suspend fun linkMemories(

@@ -10,6 +10,7 @@ signal world_event_received(event_name: String)
 signal weather_changed(weather_name: String)
 signal speed_changed(speed_multiplier: float)
 signal teleport_requested(target_x: float, target_z: float)
+signal world_assets_received(assets_json: String)
 
 var _native_bridge: Object = null
 var is_android_bridge_connected: bool = false
@@ -38,6 +39,8 @@ func _ready() -> void:
 			_native_bridge.connect("speed_changed", _on_native_speed)
 		if _native_bridge.has_signal("teleport_requested"):
 			_native_bridge.connect("teleport_requested", _on_native_teleport)
+		if _native_bridge.has_signal("world_assets_updated"):
+			_native_bridge.connect("world_assets_updated", _on_native_world_assets)
 
 func send_telemetry(payload_dict: Dictionary) -> void:
 	if _native_bridge != null and _native_bridge.has_method("pushTelemetry"):
@@ -82,3 +85,6 @@ func _on_native_speed(speed_multiplier: float) -> void:
 
 func _on_native_teleport(target_x: float, target_z: float) -> void:
 	emit_signal("teleport_requested", target_x, target_z)
+
+func _on_native_world_assets(assets_json: String) -> void:
+	emit_signal("world_assets_received", assets_json)

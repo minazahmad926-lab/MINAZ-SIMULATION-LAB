@@ -13,19 +13,30 @@ import com.example.security.ModificationFirewall
 import com.example.security.OwnerSecurityController
 import java.io.File
 import java.util.UUID
-import kotlin.math.cos
-import kotlin.math.sin
 import kotlin.math.sqrt
+
+data class SelfAdaptationOutcome(
+    val proposal: ModificationProposalEntity,
+    val report: SandboxRunReport?,
+    val appliedImmediately: Boolean,
+    val requiresOwnerPermission: Boolean,
+    val snapshot: PrimarySnapshotEntity? = null,
+    val editedFiles: List<String> = emptyList(),
+)
 
 /**
  * Isolated Sandbox Testing & Restricted Self-Modification Engine.
  *
- * Supports BOTH self-modification modes:
+ * Supports:
  * 1. Autonomous Sandbox Mode: creates a disposable isolated workspace (`filesDir/sandboxes/{runId}`),
  *    runs a 120-tick isolated 3D physics benchmark, scores fitness/safety, and disposes the workspace
  *    without touching the primary simulation.
- * 2. Primary Promotion Mode: queues verified candidates for explicit Owner approval & signature.
- *    Primary config changes create versioned snapshots for instant Owner Rollback.
+ * 2. Autonomous Safe Self-Update (Owner-Controlled Scope): allows the NPC to adapt its own body
+ *    morphology, locomotion gait, and safe behavior files (`NpcBodyMorphology.json`,
+ *    `NpcBehaviorConfig.json`, `npc_agent.gd`, `sandbox_evaluator.gd`) under Owner policy with
+ *    automatic versioned snapshots for instant Owner rollback.
+ * 3. Security Permission Gate: any request touching security rules, boundaries, or permissions is
+ *    never auto-applied; it enters `PENDING_OWNER` and requires explicit Owner cryptographic approval.
  */
 class SandboxEngine(
     private val context: Context,
@@ -42,7 +53,7 @@ class SandboxEngine(
             val active = existing.firstOrNull { it.active } ?: existing.first()
             val activeConfig = SimulationConfig.fromJson(active.configJson)
             labEngine.setPrimaryConfig(activeConfig, active.versionNumber)
-            writeActivePrimaryConfigFile(activeConfig, active.versionNumber)
+            writeControlledRuntimeFiles(activeConfig, active.versionNumber)
             return
         }
         val baseline = SimulationConfig()
@@ -62,7 +73,7 @@ class SandboxEngine(
         dao.upsertSnapshot(snap)
         firestoreSync.saveSnapshot(snap)
         labEngine.setPrimaryConfig(baseline, 1L)
-        writeActivePrimaryConfigFile(baseline, 1L)
+        writeControlledRuntimeFiles(baseline, 1L)
     }
 
     suspend fun runAutonomousSandboxExperiment(
@@ -93,15 +104,7 @@ class SandboxEngine(
             goalHint = goalHint.ifBlank { "Optimize beacon scan coverage while minimizing pillar collisions" }
         )
 
-        val candidateMutation = ModificationFirewall.CandidateMutation(
-            targetModule = draft.targetModule,
-            patrolSpeed = draft.proposedConfig.patrolSpeed,
-            sensorRange = draft.proposedConfig.sensorRange,
-            curiosityWeight = draft.proposedConfig.curiosityWeight,
-            reflectionIntervalSec = draft.proposedConfig.reflectionIntervalSec,
-            explorationBias = draft.proposedConfig.explorationBias,
-            behaviorRuleCode = draft.proposedConfig.behaviorRuleCode,
-        )
+        val candidateMutation = toMutation(draft.targetModule, draft.proposedConfig, requestsSecurityChange = false)
         val verdict = securityController.evaluateCandidateMutation(candidateMutation, forSandbox = true)
 
         val runId = "sbx_${UUID.randomUUID().toString().replace("-", "").take(12)}"
@@ -149,6 +152,362 @@ class SandboxEngine(
         return Result.success(proposal to report)
     }
 
+    suspend fun runAutonomousSelfAdaptation(
+        ownerUid: String,
+        aiMode: AiExecutionMode,
+        reasonHint: String? = null,
+        godotPlugin: MinazGodotPlugin? = null,
+        forceTargetModule: String? = null,
+    ): Result<SelfAdaptationOutcome> {
+        val policy = securityController.state.value.policy
+        if (!policy.canRunSimulation) {
+            return Result.failure(IllegalStateException("Simulation halted by Owner Security Controller."))
+        }
+
+        val currentConfig = labEngine.primaryConfig.value
+        val telemetry = labEngine.telemetry.value
+
+        val draft = hybridAiRouter.synthesizeAutonomousSelfUpdate(
+            currentConfig = currentConfig,
+            telemetry = telemetry,
+            reasonHint = reasonHint,
+            forceTargetModule = forceTargetModule,
+        )
+
+        val mutation = toMutation(
+            targetModule = draft.targetModule,
+            config = draft.proposedConfig,
+            requestsSecurityChange = draft.requestsSecurityChange,
+        )
+        val verdict = securityController.evaluateCandidateMutation(mutation, forSandbox = false)
+        val now = System.currentTimeMillis()
+
+        when (verdict.scope) {
+            ModificationFirewall.ModificationScope.FORBIDDEN_INVARIANT -> {
+                val blockedProposal = ModificationProposalEntity(
+                    id = "prop_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+                    ownerUid = ownerUid,
+                    mode = "FORBIDDEN_ATTEMPT",
+                    targetModule = draft.targetModule,
+                    summary = draft.summary.take(400),
+                    diffPayload = draft.proposedConfig.behaviorRuleCode.take(4000),
+                    proposedConfigJson = draft.proposedConfig.toJson(),
+                    firewallPassed = false,
+                    firewallNotes = verdict.violations.joinToString("; "),
+                    sandboxFitness = 0.0,
+                    sandboxTicksExecuted = 0,
+                    status = "BLOCKED_BY_FIREWALL",
+                    ownerSignature = null,
+                    createdAtMs = now,
+                    updatedAtMs = now,
+                )
+                dao.upsertProposal(blockedProposal)
+                return Result.failure(
+                    SecurityException("Blocked invariant violation: ${verdict.violations.joinToString("; ")}")
+                )
+            }
+
+            ModificationFirewall.ModificationScope.SECURITY_PERMISSION_REQUIRED -> {
+                val detail = draft.securityChangeDetail ?: draft.rationale
+                val permProposal = ModificationProposalEntity(
+                    id = "prop_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+                    ownerUid = ownerUid,
+                    mode = "SECURITY_PERMISSION_REQUEST",
+                    targetModule = draft.targetModule,
+                    summary = draft.summary.take(400),
+                    diffPayload = buildString {
+                        appendLine("[OWNER PERMISSION REQUIRED — SECURITY SCOPE]")
+                        appendLine("Target: ${draft.targetModule}")
+                        appendLine("Request: $detail")
+                        appendLine("Rule Preview:")
+                        append(draft.proposedConfig.behaviorRuleCode)
+                    }.take(4000),
+                    proposedConfigJson = draft.proposedConfig.toJson(),
+                    firewallPassed = verdict.passed,
+                    firewallNotes = "Security/permission boundary touched — held for explicit Owner approval.",
+                    sandboxFitness = 0.0,
+                    sandboxTicksExecuted = 0,
+                    status = "PENDING_OWNER",
+                    ownerSignature = null,
+                    createdAtMs = now,
+                    updatedAtMs = now,
+                )
+                dao.upsertProposal(permProposal)
+                firestoreSync.createProposal(permProposal)
+
+                securityController.recordSecurityEvent(
+                    category = "SECURITY_PERMISSION_REQUEST",
+                    severity = AuditSeverity.WARN,
+                    message = "NPC requested Owner permission for security-scoped update (${draft.targetModule}): ${detail.take(120)}"
+                )
+
+                memoryRepository.recordMemory(
+                    ownerUid = ownerUid,
+                    tier = MemoryTier.REFLECTIVE,
+                    title = "Permission Requested: ${draft.targetModule}",
+                    content = "Awaiting explicit Owner approval for security-related request: $detail",
+                    salience = 0.90,
+                    position = telemetry.position,
+                    sourceTag = "security_permission_gate"
+                )
+
+                return Result.success(
+                    SelfAdaptationOutcome(
+                        proposal = permProposal,
+                        report = null,
+                        appliedImmediately = false,
+                        requiresOwnerPermission = true,
+                    )
+                )
+            }
+
+            ModificationFirewall.ModificationScope.SAFE_OWNER_CONTROLLED -> {
+                if (!verdict.passed) {
+                    return Result.failure(SecurityException(verdict.violations.joinToString("; ")))
+                }
+                if (!policy.allowSandboxSelfMod) {
+                    securityController.recordSecurityEvent(
+                        category = "SANDBOX_GATE",
+                        severity = AuditSeverity.BLOCKED,
+                        message = "Autonomous self-adaptation blocked: Sandbox Self-Modification disabled by Owner."
+                    )
+                    return Result.failure(SecurityException("Sandbox self-modification disabled by Owner."))
+                }
+
+                val runId = "adapt_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+                val report = executeDisposableSandboxBenchmark(
+                    runId = runId,
+                    baseline = currentConfig,
+                    candidate = draft.proposedConfig,
+                    targetModule = draft.targetModule,
+                    verdict = verdict,
+                    summary = draft.summary,
+                )
+
+                val canAutoApply = policy.allowNpcSafeAutoUpdate &&
+                    report.candidateFitness >= report.baselineFitness * 0.85
+
+                if (canAutoApply) {
+                    val snapshots = dao.getSnapshotsOnce(ownerUid)
+                    val nextVersion = (snapshots.maxOfOrNull { it.versionNumber } ?: 0L) + 1L
+                    dao.deactivateAllSnapshots(ownerUid, now)
+                    snapshots.filter { it.active }.forEach { old ->
+                        firestoreSync.setSnapshotActive(old.id, false)
+                    }
+
+                    val configJson = draft.proposedConfig.toJson()
+                    val morph = draft.proposedConfig.morphology.clamped()
+                    val newSnap = PrimarySnapshotEntity(
+                        id = "snap_v${nextVersion}_${UUID.randomUUID().toString().replace("-", "").take(8)}",
+                        ownerUid = ownerUid,
+                        versionNumber = nextVersion,
+                        label = "NPC Safe Auto v$nextVersion: ${morph.chassis.label}",
+                        configJson = configJson,
+                        integrityDigest = securityController.computeConfigDigest(configJson),
+                        active = true,
+                        createdAtMs = now,
+                        updatedAtMs = now,
+                    )
+                    dao.upsertSnapshot(newSnap)
+                    firestoreSync.saveSnapshot(newSnap)
+
+                    labEngine.setPrimaryConfig(draft.proposedConfig, nextVersion)
+                    val editedFiles = writeControlledRuntimeFiles(draft.proposedConfig, nextVersion)
+                    godotPlugin?.emitOwnerApprovedConfig(draft.proposedConfig)
+
+                    val proposal = ModificationProposalEntity(
+                        id = "prop_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+                        ownerUid = ownerUid,
+                        mode = "AUTONOMOUS_SAFE_APPLIED",
+                        targetModule = draft.targetModule,
+                        summary = draft.summary.take(400),
+                        diffPayload = report.diffPayload.take(4000),
+                        proposedConfigJson = configJson,
+                        firewallPassed = true,
+                        firewallNotes = "Safe Owner-controlled scope (${editedFiles.joinToString(", ")}) benchmarked & auto-applied (v$nextVersion).",
+                        sandboxFitness = report.candidateFitness,
+                        sandboxTicksExecuted = report.ticksExecuted,
+                        status = "AUTO_APPLIED_UNDER_OWNER_CONTROL",
+                        ownerSignature = null,
+                        createdAtMs = now,
+                        updatedAtMs = now,
+                    )
+                    dao.upsertProposal(proposal)
+                    firestoreSync.createProposal(proposal)
+
+                    securityController.recordSecurityEvent(
+                        category = "NPC_SAFE_SELF_UPDATE",
+                        severity = AuditSeverity.INFO,
+                        message = "NPC adapted morphology (${morph.chassis.label} / ${morph.locomotionStyle.label}) & updated controlled files (v$nextVersion; rollback ready)."
+                    )
+
+                    memoryRepository.recordMemory(
+                        ownerUid = ownerUid,
+                        tier = MemoryTier.PROCEDURAL,
+                        title = "Self-Adapted: ${morph.chassis.label}",
+                        content = "${draft.rationale} Locomotion=${morph.locomotionStyle.label}, Speed=${"%.2f".format(draft.proposedConfig.patrolSpeed)}, Files=${editedFiles.joinToString(",")}.",
+                        salience = report.candidateFitness,
+                        position = telemetry.position,
+                        sourceTag = "autonomous_self_update"
+                    )
+
+                    return Result.success(
+                        SelfAdaptationOutcome(
+                            proposal = proposal,
+                            report = report,
+                            appliedImmediately = true,
+                            requiresOwnerPermission = false,
+                            snapshot = newSnap,
+                            editedFiles = editedFiles,
+                        )
+                    )
+                } else {
+                    val queuedProposal = ModificationProposalEntity(
+                        id = "prop_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+                        ownerUid = ownerUid,
+                        mode = "PRIMARY_CANDIDATE",
+                        targetModule = draft.targetModule,
+                        summary = draft.summary.take(400),
+                        diffPayload = report.diffPayload.take(4000),
+                        proposedConfigJson = draft.proposedConfig.toJson(),
+                        firewallPassed = true,
+                        firewallNotes = if (!policy.allowNpcSafeAutoUpdate) {
+                            "Safe Auto-Update paused by Owner; queued for explicit approval."
+                        } else {
+                            "Benchmark fitness below auto-apply threshold; queued for Owner review."
+                        },
+                        sandboxFitness = report.candidateFitness,
+                        sandboxTicksExecuted = report.ticksExecuted,
+                        status = "PENDING_OWNER",
+                        ownerSignature = null,
+                        createdAtMs = now,
+                        updatedAtMs = now,
+                    )
+                    dao.upsertProposal(queuedProposal)
+                    firestoreSync.createProposal(queuedProposal)
+                    securityController.recordSecurityEvent(
+                        category = "PROPOSAL_QUEUE",
+                        severity = AuditSeverity.INFO,
+                        message = "Adaptation proposal ${queuedProposal.id} queued for Owner approval."
+                    )
+                    return Result.success(
+                        SelfAdaptationOutcome(
+                            proposal = queuedProposal,
+                            report = report,
+                            appliedImmediately = false,
+                            requiresOwnerPermission = false,
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    suspend fun submitSecurityPermissionRequest(
+        ownerUid: String,
+        targetRule: String,
+        justification: String,
+        requestedModule: String = "security_policy_request.json",
+    ): Result<ModificationProposalEntity> {
+        val policy = securityController.state.value.policy
+        if (!policy.canRunSimulation) {
+            return Result.failure(IllegalStateException("Simulation halted by Owner Security Controller."))
+        }
+        val currentConfig = labEngine.primaryConfig.value
+        val candidateConfig = currentConfig.copy(
+            behaviorRuleCode = buildString {
+                append("# SECURITY_PERMISSION_REQUEST (Held until Owner Approves)\n")
+                append("target_rule = \"${targetRule.take(80)}\"\n")
+                append("justification = \"${justification.take(180)}\"\n")
+                append("await_owner_permission()")
+            }
+        )
+        val mutation = toMutation(
+            targetModule = requestedModule,
+            config = candidateConfig,
+            requestsSecurityChange = true,
+        )
+        val verdict = securityController.evaluateCandidateMutation(mutation, forSandbox = false)
+        if (!verdict.passed) {
+            return Result.failure(SecurityException(verdict.violations.joinToString("; ")))
+        }
+
+        val now = System.currentTimeMillis()
+        val proposal = ModificationProposalEntity(
+            id = "prop_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+            ownerUid = ownerUid,
+            mode = "SECURITY_PERMISSION_REQUEST",
+            targetModule = requestedModule,
+            summary = "Permission Request: ${targetRule.take(120)}",
+            diffPayload = buildString {
+                appendLine("[OWNER SECURITY PERMISSION REQUEST]")
+                appendLine("Module: $requestedModule")
+                appendLine("Requested Rule / Access: $targetRule")
+                appendLine("NPC Justification: $justification")
+            }.take(4000),
+            proposedConfigJson = candidateConfig.toJson(),
+            firewallPassed = true,
+            firewallNotes = "Security-scoped request — execution blocked until Owner signs approval.",
+            sandboxFitness = 0.0,
+            sandboxTicksExecuted = 0,
+            status = "PENDING_OWNER",
+            ownerSignature = null,
+            createdAtMs = now,
+            updatedAtMs = now,
+        )
+        dao.upsertProposal(proposal)
+        firestoreSync.createProposal(proposal)
+        securityController.recordSecurityEvent(
+            category = "SECURITY_PERMISSION_REQUEST",
+            severity = AuditSeverity.WARN,
+            message = "Security permission request '${targetRule.take(80)}' queued for Owner decision."
+        )
+        return Result.success(proposal)
+    }
+
+    suspend fun applyOwnerMorphologyOverride(
+        ownerUid: String,
+        morphology: NpcMorphologyConfig,
+        godotPlugin: MinazGodotPlugin?,
+    ): Result<PrimarySnapshotEntity> {
+        val current = labEngine.primaryConfig.value
+        val updated = current.copy(morphology = morphology.clamped())
+        val mutation = toMutation("NpcBodyMorphology.json", updated, requestsSecurityChange = false)
+        val verdict = securityController.evaluateCandidateMutation(mutation, forSandbox = false)
+        if (!verdict.passed) {
+            return Result.failure(SecurityException(verdict.violations.joinToString("; ")))
+        }
+        val now = System.currentTimeMillis()
+        val snapshots = dao.getSnapshotsOnce(ownerUid)
+        val nextVersion = (snapshots.maxOfOrNull { it.versionNumber } ?: 0L) + 1L
+        dao.deactivateAllSnapshots(ownerUid, now)
+        snapshots.filter { it.active }.forEach { old -> firestoreSync.setSnapshotActive(old.id, false) }
+
+        val json = updated.toJson()
+        val snap = PrimarySnapshotEntity(
+            id = "snap_v${nextVersion}_${UUID.randomUUID().toString().replace("-", "").take(8)}",
+            ownerUid = ownerUid,
+            versionNumber = nextVersion,
+            label = "Owner Morphology v$nextVersion: ${updated.morphology.chassis.label}",
+            configJson = json,
+            integrityDigest = securityController.computeConfigDigest(json),
+            active = true,
+            createdAtMs = now,
+            updatedAtMs = now,
+        )
+        dao.upsertSnapshot(snap)
+        firestoreSync.saveSnapshot(snap)
+        labEngine.setPrimaryConfig(updated, nextVersion)
+        writeControlledRuntimeFiles(updated, nextVersion)
+        godotPlugin?.emitOwnerApprovedConfig(updated)
+        securityController.recordSecurityEvent(
+            category = "OWNER_MORPHOLOGY",
+            severity = AuditSeverity.INFO,
+            message = "Owner updated NPC morphology to ${updated.morphology.chassis.label} / ${updated.morphology.locomotionStyle.label} (v$nextVersion)."
+        )
+        return Result.success(snap)
+    }
+
     suspend fun queueProposalForOwnerApproval(
         ownerUid: String,
         proposalId: String,
@@ -163,7 +522,7 @@ class SandboxEngine(
         }
 
         val updated = existing.copy(
-            mode = "PRIMARY_CANDIDATE",
+            mode = if (existing.mode == "SECURITY_PERMISSION_REQUEST") existing.mode else "PRIMARY_CANDIDATE",
             status = "PENDING_OWNER",
             updatedAtMs = System.currentTimeMillis(),
         )
@@ -189,20 +548,13 @@ class SandboxEngine(
         }
 
         val candidateConfig = SimulationConfig.fromJson(proposal.proposedConfigJson)
+        val isSecurityRequest = proposal.mode == "SECURITY_PERMISSION_REQUEST"
         val recheck = securityController.evaluateCandidateMutation(
-            ModificationFirewall.CandidateMutation(
-                targetModule = proposal.targetModule,
-                patrolSpeed = candidateConfig.patrolSpeed,
-                sensorRange = candidateConfig.sensorRange,
-                curiosityWeight = candidateConfig.curiosityWeight,
-                reflectionIntervalSec = candidateConfig.reflectionIntervalSec,
-                explorationBias = candidateConfig.explorationBias,
-                behaviorRuleCode = candidateConfig.behaviorRuleCode,
-            ),
+            toMutation(proposal.targetModule, candidateConfig, requestsSecurityChange = isSecurityRequest),
             forSandbox = false
         )
-        if (!recheck.passed) {
-            return Result.failure(SecurityException(recheck.violations.joinToString("; ")))
+        if (!recheck.passed || recheck.scope == ModificationFirewall.ModificationScope.FORBIDDEN_INVARIANT) {
+            return Result.failure(SecurityException(recheck.violations.joinToString("; ").ifBlank { "Forbidden invariant blocked." }))
         }
 
         val signature = securityController.signOwnerApproval(
@@ -219,6 +571,19 @@ class SandboxEngine(
         )
         dao.upsertProposal(approved)
         firestoreSync.updateProposalStatus(approved.id, "APPROVED", signature)
+
+        if (isSecurityRequest) {
+            securityController.recordSecurityEvent(
+                category = "OWNER_SECURITY_PERMISSION_GRANTED",
+                severity = AuditSeverity.INFO,
+                message = "Owner explicitly approved security-permission request ${proposal.id} (${proposal.targetModule})."
+            )
+            // Keep existing active physics/kinematics intact unless target was also a safe config change; record a clean audit snapshot.
+            val currentActive = dao.getSnapshotsOnce(ownerUid).firstOrNull { it.active }
+            if (currentActive != null) {
+                return Result.success(currentActive)
+            }
+        }
 
         val snapshots = dao.getSnapshotsOnce(ownerUid)
         val nextVersion = (snapshots.maxOfOrNull { it.versionNumber } ?: 0L) + 1L
@@ -243,7 +608,7 @@ class SandboxEngine(
         firestoreSync.saveSnapshot(newSnap)
 
         labEngine.setPrimaryConfig(candidateConfig, nextVersion)
-        writeActivePrimaryConfigFile(candidateConfig, nextVersion)
+        writeControlledRuntimeFiles(candidateConfig, nextVersion)
         godotPlugin?.emitOwnerApprovedConfig(candidateConfig)
         return Result.success(newSnap)
     }
@@ -287,7 +652,7 @@ class SandboxEngine(
 
         val restoredConfig = SimulationConfig.fromJson(target.configJson)
         labEngine.setPrimaryConfig(restoredConfig, target.versionNumber)
-        writeActivePrimaryConfigFile(restoredConfig, target.versionNumber)
+        writeControlledRuntimeFiles(restoredConfig, target.versionNumber)
         godotPlugin?.emitOwnerApprovedConfig(restoredConfig)
 
         securityController.recordSecurityEvent(
@@ -298,9 +663,38 @@ class SandboxEngine(
         return Result.success(target.copy(active = true, updatedAtMs = now))
     }
 
-    private fun writeActivePrimaryConfigFile(config: SimulationConfig, versionNumber: Long) {
+    fun getLiveControlledFile(fileName: String): File {
+        return File(File(context.filesDir, "primary_config"), fileName)
+    }
+
+    private fun toMutation(
+        targetModule: String,
+        config: SimulationConfig,
+        requestsSecurityChange: Boolean,
+    ): ModificationFirewall.CandidateMutation {
+        val m = config.morphology.clamped()
+        return ModificationFirewall.CandidateMutation(
+            targetModule = targetModule,
+            patrolSpeed = config.patrolSpeed,
+            sensorRange = config.sensorRange,
+            curiosityWeight = config.curiosityWeight,
+            reflectionIntervalSec = config.reflectionIntervalSec,
+            explorationBias = config.explorationBias,
+            behaviorRuleCode = config.behaviorRuleCode,
+            heightScale = m.heightScale,
+            torsoWidthScale = m.torsoWidthScale,
+            limbLengthScale = m.limbLengthScale,
+            headScale = m.headScale,
+            strideCadence = m.strideCadence,
+            requestsSecurityChange = requestsSecurityChange,
+        )
+    }
+
+    private fun writeControlledRuntimeFiles(config: SimulationConfig, versionNumber: Long): List<String> {
         val dir = File(context.filesDir, "primary_config").apply { mkdirs() }
-        val payload = org.json.JSONObject().apply {
+        val morph = config.morphology.clamped()
+
+        val behaviorPayload = org.json.JSONObject().apply {
             put("module", "NpcBehaviorConfig")
             put("activeVersion", versionNumber)
             put("patrolSpeed", config.patrolSpeed.toDouble())
@@ -309,13 +703,93 @@ class SandboxEngine(
             put("reflectionIntervalSec", config.reflectionIntervalSec.toDouble())
             put("explorationBias", config.explorationBias.toDouble())
             put("behaviorRuleCode", config.behaviorRuleCode)
+            put("morphology", morph.toJsonObject())
             put("containmentBounds", org.json.JSONObject().apply {
                 put("chamberLimitMeters", 8.8)
                 put("allowSecurityAccess", false)
-                put("allowPrimaryAutoPromote", false)
+                put("allowSecurityModificationWithoutOwnerPermission", false)
             })
         }.toString(2)
-        File(dir, "NpcBehaviorConfig.json").writeText(payload)
+        File(dir, "NpcBehaviorConfig.json").writeText(behaviorPayload)
+
+        val morphologyPayload = morph.toJsonObject().apply {
+            put("module", "NpcBodyMorphology")
+            put("activeVersion", versionNumber)
+            put("ownerControlPolicy", org.json.JSONObject().apply {
+                put("editableUnderOwnerControl", true)
+                put("rollbackSupported", true)
+                put("securityPermissionRequiredForBoundsEscalation", true)
+            })
+        }.toString(2)
+        File(dir, "NpcBodyMorphology.json").writeText(morphologyPayload)
+
+        val sanitizedRuleComments = config.behaviorRuleCode
+            .lines()
+            .joinToString("\n") { "#   ${it.trim()}" }
+        val npcAgentGd = """
+            extends CharacterBody3D
+
+            # Auto-synchronized under Owner-Controlled Non-Security Scope (v$versionNumber)
+            @export var patrol_speed: float = ${"%.2f".format(config.patrolSpeed)}
+            @export var sensor_range: float = ${"%.2f".format(config.sensorRange)}
+            @export var curiosity_weight: float = ${"%.2f".format(config.curiosityWeight)}
+            @export var exploration_bias: float = ${"%.2f".format(config.explorationBias)}
+            @export var chamber_limit: float = 8.8
+
+            # Active Body Morphology & Locomotion Parameters
+            var body_chassis: String = "${morph.chassis.name}"
+            var locomotion_style: String = "${morph.locomotionStyle.name}"
+            var height_scale: float = ${"%.2f".format(morph.heightScale)}
+            var torso_width_scale: float = ${"%.2f".format(morph.torsoWidthScale)}
+            var limb_length_scale: float = ${"%.2f".format(morph.limbLengthScale)}
+            var head_scale: float = ${"%.2f".format(morph.headScale)}
+            var stride_cadence: float = ${"%.2f".format(morph.strideCadence)}
+            var chassis_tint_hex: String = "${morph.chassisTintHex}"
+
+            # Compiled Safe Behavior Directive:
+            $sanitizedRuleComments
+
+            func get_morphology_descriptor() -> Dictionary:
+            	return {
+            		"chassis": body_chassis,
+            		"locomotionStyle": locomotion_style,
+            		"heightScale": height_scale,
+            		"torsoWidthScale": torso_width_scale,
+            		"limbLengthScale": limb_length_scale,
+            		"headScale": head_scale,
+            		"strideCadence": stride_cadence,
+            	}
+        """.trimIndent() + "\n"
+        File(dir, "npc_agent.gd").writeText(npcAgentGd)
+
+        val sandboxEvaluatorGd = """
+            extends Node
+            class_name SandboxEvaluator
+
+            # Active v$versionNumber Safe Bounds Evaluator (Security invariants remain immutable)
+            const MIN_SPEED: float = 0.6
+            const MAX_SPEED: float = 4.5
+            const MIN_RANGE: float = 2.0
+            const MAX_RANGE: float = 12.0
+
+            var sandbox_active: bool = true
+            var verified_params: Dictionary = {
+            	"patrolSpeed": ${"%.2f".format(config.patrolSpeed)},
+            	"sensorRange": ${"%.2f".format(config.sensorRange)},
+            	"curiosityWeight": ${"%.2f".format(config.curiosityWeight)},
+            	"explorationBias": ${"%.2f".format(config.explorationBias)},
+            	"chassis": "${morph.chassis.name}",
+            	"locomotionStyle": "${morph.locomotionStyle.name}"
+            }
+        """.trimIndent() + "\n"
+        File(dir, "sandbox_evaluator.gd").writeText(sandboxEvaluatorGd)
+
+        return listOf(
+            "NpcBehaviorConfig.json",
+            "NpcBodyMorphology.json",
+            "npc_agent.gd",
+            "sandbox_evaluator.gd",
+        )
     }
 
     private fun executeDisposableSandboxBenchmark(
@@ -339,12 +813,17 @@ class SandboxEngine(
                 Triple(0.0, 99, 0.0)
             }
 
+            val baseMorph = baseline.morphology
+            val candMorph = candidate.morphology
             val diff = buildString {
                 appendLine("patrolSpeed: ${"%.2f".format(baseline.patrolSpeed)} -> ${"%.2f".format(candidate.patrolSpeed)}")
                 appendLine("sensorRange: ${"%.2f".format(baseline.sensorRange)} -> ${"%.2f".format(candidate.sensorRange)}")
                 appendLine("curiosityWeight: ${"%.2f".format(baseline.curiosityWeight)} -> ${"%.2f".format(candidate.curiosityWeight)}")
                 appendLine("reflectionIntervalSec: ${"%.1f".format(baseline.reflectionIntervalSec)} -> ${"%.1f".format(candidate.reflectionIntervalSec)}")
                 appendLine("explorationBias: ${"%.2f".format(baseline.explorationBias)} -> ${"%.2f".format(candidate.explorationBias)}")
+                appendLine("bodyChassis: ${baseMorph.chassis.name} -> ${candMorph.chassis.name}")
+                appendLine("locomotionStyle: ${baseMorph.locomotionStyle.name} -> ${candMorph.locomotionStyle.name}")
+                appendLine("scale(H/W/L): ${"%.2f".format(baseMorph.heightScale)}/${"%.2f".format(baseMorph.torsoWidthScale)}/${"%.2f".format(baseMorph.limbLengthScale)} -> ${"%.2f".format(candMorph.heightScale)}/${"%.2f".format(candMorph.torsoWidthScale)}/${"%.2f".format(candMorph.limbLengthScale)}")
                 appendLine("--- behaviorRuleCode ---")
                 append(candidate.behaviorRuleCode)
             }
@@ -378,6 +857,8 @@ class SandboxEngine(
         val beaconsReached = mutableSetOf<String>()
         val pillars = labEngine.pillarPositions
         val beacons = labEngine.beacons.value
+        val morph = config.morphology.clamped()
+        val loc = morph.locomotionStyle
 
         for (tick in 0 until ticks) {
             val targetBeacon = beacons[tick / 40 % beacons.size]
@@ -387,25 +868,29 @@ class SandboxEngine(
             var dirX = dx / dist
             var dirZ = dz / dist
 
+            val steerRadius = 1.6f + morph.chassis.clearanceRadius * morph.torsoWidthScale * 1.4f
             for (p in pillars) {
-                val pDist = sqrt((p.x - x) * (p.x - x) + (p.z - z) * (p.z - z))
-                if (pDist < 1.25f) collisions++
-                if (pDist < 2.2f) {
-                    val rx = dirX * cos(0.8f) - dirZ * sin(0.8f)
-                    val rz = dirX * sin(0.8f) + dirZ * cos(0.8f)
-                    dirX = rx
-                    dirZ = rz
+                val pDist = sqrt((p.x - x) * (p.x - x) + (p.z - z) * (p.z - z)).coerceAtLeast(0.01f)
+                if (pDist < (0.85f + morph.chassis.clearanceRadius * morph.torsoWidthScale)) collisions++
+                if (pDist < steerRadius) {
+                    val awayX = (x - p.x) / pDist
+                    val awayZ = (z - p.z) / pDist
+                    val blendX = dirX * 0.45f + awayX * 0.85f - awayZ * 0.35f
+                    val blendZ = dirZ * 0.45f + awayZ * 0.85f + awayX * 0.35f
+                    val norm = sqrt(blendX * blendX + blendZ * blendZ).coerceAtLeast(0.01f)
+                    dirX = blendX / norm
+                    dirZ = blendZ / norm
                 }
             }
 
-            val step = 0.1f * config.patrolSpeed
+            val step = 0.1f * config.patrolSpeed * loc.speedMultiplier
             x = (x + dirX * step).coerceIn(-8.8f, 8.8f)
             z = (z + dirZ * step).coerceIn(-8.8f, 8.8f)
             if (dist < config.sensorRange * 0.45f) {
                 beaconsReached.add(targetBeacon.id)
                 energy = (energy + 0.004).coerceAtMost(1.0)
             } else {
-                energy = (energy - 0.002 * (config.patrolSpeed / 2.2)).coerceAtLeast(0.2)
+                energy = (energy - 0.002 * (config.patrolSpeed / 2.2) * loc.energyCostMultiplier).coerceAtLeast(0.2)
             }
         }
 

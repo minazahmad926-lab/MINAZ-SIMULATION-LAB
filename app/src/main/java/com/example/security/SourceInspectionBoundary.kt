@@ -10,7 +10,8 @@ object SourceInspectionBoundary {
     private val ALLOWED_PREFIXES = listOf(
         "inspectable_sources/",
         "scripts/",
-        "scenes/"
+        "scenes/",
+        "primary_modules/"
     )
 
     private val ALLOWED_FILES = setOf(
@@ -20,13 +21,17 @@ object SourceInspectionBoundary {
         "inspectable_sources/world_telemetry.gd",
         "inspectable_sources/sandbox_evaluator.gd",
         "inspectable_sources/NpcBehaviorConfig.json",
+        "inspectable_sources/NpcBodyMorphology.json",
         "inspectable_sources/FiveMemorySchema.md",
         "scripts/npc_agent.gd",
         "scripts/lab_controller.gd",
         "scripts/world_telemetry.gd",
         "scripts/sandbox_evaluator.gd",
         "scripts/android_bridge.gd",
-        "scenes/main_lab.tscn"
+        "scenes/main_lab.tscn",
+        "primary_modules/vehicle_traction_ctrl.gd",
+        "primary_modules/energy_balancer.gd",
+        "primary_modules/navigation_optimizer.gd"
     )
 
     private val FORBIDDEN_TOKENS = listOf(

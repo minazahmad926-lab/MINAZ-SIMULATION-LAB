@@ -14,6 +14,8 @@ var _observer_focus_override: Vector3 = Vector3.ZERO
 var _focus_override_timer: float = 0.0
 var _sim_hour: float = 8.0
 var _speed_mult: float = 1.0
+var _dynamic_assets_root: Node3D = null
+var _dynamic_asset_nodes: Dictionary = {}
 
 func _ready() -> void:
 	var beacons: Array[Node3D] = [beacon_alpha, beacon_beta, beacon_gamma]
@@ -30,6 +32,11 @@ func _ready() -> void:
 	MinazBridge.weather_changed.connect(_on_weather_changed)
 	MinazBridge.speed_changed.connect(_on_speed_changed)
 	MinazBridge.teleport_requested.connect(_on_teleport_requested)
+	MinazBridge.world_assets_received.connect(_on_world_assets_received)
+
+	_dynamic_assets_root = Node3D.new()
+	_dynamic_assets_root.name = "DynamicAssets"
+	add_child(_dynamic_assets_root)
 
 	var initial_json := MinazBridge.request_initial_config()
 	if not initial_json.is_empty():
@@ -123,3 +130,73 @@ func _on_speed_changed(speed_multiplier: float) -> void:
 func _on_teleport_requested(target_x: float, target_z: float) -> void:
 	if npc_agent != null and npc_agent.has_method("teleport_to"):
 		npc_agent.call("teleport_to", target_x, target_z)
+
+func _on_world_assets_received(assets_json: String) -> void:
+	if _dynamic_assets_root == null:
+		return
+	var parsed: Variant = JSON.parse_string(assets_json)
+	if not (parsed is Array):
+		return
+	var active_ids: Dictionary = {}
+	for item in parsed:
+		if not (item is Dictionary):
+			continue
+		var asset_id := str(item.get("id", ""))
+		if asset_id.is_empty():
+			continue
+		active_ids[asset_id] = true
+		var node: Node3D = _dynamic_asset_nodes.get(asset_id, null)
+		if node == null:
+			node = _build_procedural_asset_node(asset_id, item)
+			_dynamic_assets_root.add_child(node)
+			_dynamic_asset_nodes[asset_id] = node
+		node.position = Vector3(float(item.get("posX", 0.0)), 0.0, float(item.get("posZ", 0.0)))
+		node.rotation.y = float(item.get("yawRadians", 0.0))
+		var progress := clampf(float(item.get("progress", 1.0)), 0.25, 1.0)
+		node.scale = Vector3(1.0, progress, 1.0)
+
+	for existing_id in _dynamic_asset_nodes.keys():
+		if not active_ids.has(existing_id):
+			var old_node: Node3D = _dynamic_asset_nodes[existing_id]
+			if old_node != null:
+				old_node.queue_free()
+			_dynamic_asset_nodes.erase(existing_id)
+
+func _build_procedural_asset_node(asset_id: String, spec: Dictionary) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Asset_" + asset_id
+	var components: Variant = spec.get("components", [])
+	if components is Array and not components.is_empty():
+		for part in components:
+			if not (part is Dictionary):
+				continue
+			var mesh_inst := MeshInstance3D.new()
+			var box := BoxMesh.new()
+			box.size = Vector3(float(part.get("sx", 0.5)), float(part.get("sy", 0.5)), float(part.get("sz", 0.5)))
+			mesh_inst.mesh = box
+			mesh_inst.position = Vector3(float(part.get("ox", 0.0)), float(part.get("oy", 0.25)), float(part.get("oz", 0.0)))
+			var mat := StandardMaterial3D.new()
+			mat.albedo_color = _material_color(str(part.get("material", "COMPOSITE")))
+			mesh_inst.material_override = mat
+			root.add_child(mesh_inst)
+	else:
+		var fallback := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(float(spec.get("width", 1.0)), float(spec.get("height", 1.0)), float(spec.get("depth", 1.0)))
+		fallback.mesh = box
+		fallback.position = Vector3(0.0, box.size.y * 0.5, 0.0)
+		root.add_child(fallback)
+	return root
+
+func _material_color(mat_name: String) -> Color:
+	match mat_name:
+		"BIO_TIMBER":
+			return Color(0.71, 0.33, 0.04)
+		"TITANIUM_ALLOY":
+			return Color(0.39, 0.45, 0.55)
+		"GLASS":
+			return Color(0.22, 0.74, 0.97)
+		"CRYSTAL_CORE":
+			return Color(0.66, 0.33, 0.97)
+		_:
+			return Color(0.06, 0.46, 0.43)

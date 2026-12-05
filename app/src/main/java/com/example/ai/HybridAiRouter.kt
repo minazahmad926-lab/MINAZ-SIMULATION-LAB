@@ -248,6 +248,20 @@ class HybridAiRouter(
         }
     }
 
+    fun synthesizeAutonomousSelfUpdate(
+        currentConfig: SimulationConfig,
+        telemetry: NpcTelemetry,
+        reasonHint: String? = null,
+        forceTargetModule: String? = null,
+    ): SelfAdaptationDraft {
+        return localEngine.synthesizeAutonomousSelfUpdate(
+            currentConfig = currentConfig,
+            telemetry = telemetry,
+            reasonHint = reasonHint,
+            forceTargetModule = forceTargetModule,
+        )
+    }
+
     suspend fun evaluateAwarenessProbe(
         mode: AiExecutionMode,
         probeType: AwarenessProbeType,

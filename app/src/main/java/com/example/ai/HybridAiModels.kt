@@ -57,6 +57,18 @@ data class SelfModificationProposalDraft(
     val cloudErrorNote: String? = null,
 )
 
+data class SelfAdaptationDraft(
+    val targetModule: String,
+    val summary: String,
+    val rationale: String,
+    val proposedConfig: SimulationConfig,
+    val requestsSecurityChange: Boolean = false,
+    val securityChangeDetail: String? = null,
+    val providerUsed: AiProviderUsed = AiProviderUsed.LOCAL_ENGINE,
+    val latencyMs: Long = 1L,
+    val cloudErrorNote: String? = null,
+)
+
 data class AwarenessEvaluationOutput(
     val hypothesis: String,
     val observation: String,

@@ -208,7 +208,13 @@ class OwnerSecurityController(
                     policy = current.policy.copy(
                         allowCloudAi = false,
                         allowSourceInspection = false,
-                        allowSandboxSelfMod = false
+                        allowSandboxSelfMod = false,
+                        allowNpcSafeAutoUpdate = false,
+                        allowAutonomousWorldMods = false,
+                        allowAssetCreation = false,
+                        allowCodeGeneration = false,
+                        allowCodePromotion = false,
+                        allowAutonomousLearning = false,
                     ),
                     lastVerificationStatus = "ALL NPC CAPABILITY PERMISSIONS REVOKED"
                 )
@@ -216,7 +222,7 @@ class OwnerSecurityController(
             appendAuditLocked(
                 "CAPABILITY_REVOCATION",
                 AuditSeverity.CRITICAL,
-                "Owner revoked Cloud AI, Source Inspection, and Sandbox Self-Modification permissions."
+                "Owner revoked Cloud AI, Source Inspection, Sandbox Self-Modification, Autonomous World Mods, Asset Creation, Code Generation, and Autonomous Learning permissions."
             )
         }
     }
@@ -324,6 +330,138 @@ class OwnerSecurityController(
                 severity = AuditSeverity.INFO,
                 message = "Owner set Sandbox Self-Modification = $allowed."
             )
+        }
+    }
+
+    fun setNpcSafeAutoUpdateAllowed(actorUid: String, allowed: Boolean): SecurityAuditEntry {
+        return synchronized(lock) {
+            verifyOwnerActorLocked(actorUid)
+            _state.update { current ->
+                current.copy(policy = current.policy.copy(allowNpcSafeAutoUpdate = allowed))
+            }
+            appendAuditLocked(
+                category = "CAPABILITY_CONTROL",
+                severity = AuditSeverity.INFO,
+                message = "Owner set NPC Autonomous Safe File Self-Update = $allowed."
+            )
+        }
+    }
+
+    fun setAutonomousWorldModsAllowed(actorUid: String, allowed: Boolean): SecurityAuditEntry {
+        return synchronized(lock) {
+            verifyOwnerActorLocked(actorUid)
+            _state.update { current ->
+                current.copy(policy = current.policy.copy(allowAutonomousWorldMods = allowed))
+            }
+            appendAuditLocked(
+                category = "CAPABILITY_CONTROL",
+                severity = if (allowed) AuditSeverity.INFO else AuditSeverity.WARN,
+                message = "Owner set Autonomous World Modifications = $allowed."
+            )
+        }
+    }
+
+    fun setAssetCreationAllowed(actorUid: String, allowed: Boolean): SecurityAuditEntry {
+        return synchronized(lock) {
+            verifyOwnerActorLocked(actorUid)
+            _state.update { current ->
+                current.copy(policy = current.policy.copy(allowAssetCreation = allowed))
+            }
+            appendAuditLocked(
+                category = "CAPABILITY_CONTROL",
+                severity = if (allowed) AuditSeverity.INFO else AuditSeverity.WARN,
+                message = "Owner set Procedural 3D Asset/House/Vehicle Creation = $allowed."
+            )
+        }
+    }
+
+    fun setCodeGenerationAllowed(actorUid: String, allowed: Boolean): SecurityAuditEntry {
+        return synchronized(lock) {
+            verifyOwnerActorLocked(actorUid)
+            _state.update { current ->
+                current.copy(policy = current.policy.copy(allowCodeGeneration = allowed))
+            }
+            appendAuditLocked(
+                category = "CAPABILITY_CONTROL",
+                severity = if (allowed) AuditSeverity.INFO else AuditSeverity.WARN,
+                message = "Owner set Sandboxed Source-Code Generation = $allowed."
+            )
+        }
+    }
+
+    fun setCodePromotionAllowed(actorUid: String, allowed: Boolean): SecurityAuditEntry {
+        return synchronized(lock) {
+            verifyOwnerActorLocked(actorUid)
+            _state.update { current ->
+                current.copy(policy = current.policy.copy(allowCodePromotion = allowed))
+            }
+            appendAuditLocked(
+                category = "CAPABILITY_CONTROL",
+                severity = if (allowed) AuditSeverity.INFO else AuditSeverity.WARN,
+                message = "Owner set Self-Developed Code Promotion = $allowed."
+            )
+        }
+    }
+
+    fun setAutonomousLearningAllowed(actorUid: String, allowed: Boolean): SecurityAuditEntry {
+        return synchronized(lock) {
+            verifyOwnerActorLocked(actorUid)
+            _state.update { current ->
+                current.copy(policy = current.policy.copy(allowAutonomousLearning = allowed))
+            }
+            appendAuditLocked(
+                category = "CAPABILITY_CONTROL",
+                severity = if (allowed) AuditSeverity.INFO else AuditSeverity.WARN,
+                message = "Owner set Autonomous NPC Learning = $allowed."
+            )
+        }
+    }
+
+    fun authorizeWorldCreation(npcId: String, currentAssetCount: Int): Result<Unit> {
+        return synchronized(lock) {
+            val policy = _state.value.policy
+            if (!policy.canRunSimulation) {
+                return@synchronized Result.failure(SecurityException("Simulation/NPC halted by Owner."))
+            }
+            if (!policy.allowAutonomousWorldMods || !policy.allowAssetCreation) {
+                appendAuditLocked("CREATION_GATE", AuditSeverity.BLOCKED, "Blocked asset creation for $npcId: disabled by Owner policy.")
+                return@synchronized Result.failure(SecurityException("Asset creation disabled by Owner."))
+            }
+            if (currentAssetCount >= policy.resourceBudget.maxAssetsPerNpc) {
+                appendAuditLocked("RESOURCE_BUDGET", AuditSeverity.WARN, "Asset cap (${policy.resourceBudget.maxAssetsPerNpc}) reached for $npcId.")
+                return@synchronized Result.failure(IllegalStateException("Asset budget limit reached for $npcId."))
+            }
+            Result.success(Unit)
+        }
+    }
+
+    fun authorizeCodeGeneration(npcId: String, currentModuleCount: Int): Result<Unit> {
+        return synchronized(lock) {
+            val policy = _state.value.policy
+            if (!policy.canRunSimulation || !policy.allowSandboxSelfMod || !policy.allowCodeGeneration) {
+                appendAuditLocked("CODEGEN_GATE", AuditSeverity.BLOCKED, "Blocked code generation for $npcId: disabled by Owner policy.")
+                return@synchronized Result.failure(SecurityException("Source-code generation disabled by Owner."))
+            }
+            if (currentModuleCount >= policy.resourceBudget.maxCodeFilesPerNpc) {
+                appendAuditLocked("RESOURCE_BUDGET", AuditSeverity.WARN, "Code module budget (${policy.resourceBudget.maxCodeFilesPerNpc}) reached for $npcId.")
+                return@synchronized Result.failure(IllegalStateException("Code file budget limit reached for $npcId."))
+            }
+            Result.success(Unit)
+        }
+    }
+
+    fun authorizeCodePromotion(actorUid: String): Result<Unit> {
+        return synchronized(lock) {
+            val policy = _state.value.policy
+            if (!policy.ownerAuthorityBound || actorUid != policy.ownerUid) {
+                appendAuditLocked("CODE_PROMOTION_BLOCKED", AuditSeverity.BLOCKED, "Rejected code promotion from non-owner '$actorUid'.")
+                return@synchronized Result.failure(SecurityException("Only authenticated Owner can promote code."))
+            }
+            if (!policy.allowCodePromotion) {
+                appendAuditLocked("CODE_PROMOTION_BLOCKED", AuditSeverity.BLOCKED, "Code promotion switch is disabled by Owner.")
+                return@synchronized Result.failure(SecurityException("Code promotion disabled by Owner."))
+            }
+            Result.success(Unit)
         }
     }
 

@@ -39,6 +39,9 @@ import com.example.ui.theme.ObsidianVoid
 
 enum class AdminSubTab(val label: String) {
     LIVE_MONITOR("Live Monitor"),
+    CREATIVE_DESIGN("Creative 3D Lab"),
+    SELF_DEV_CODE("Self-Dev & Diff"),
+    CIVILIZATION("Civilization & Economy"),
     REASONING_INTENTIONS("Reasoning & Intentions"),
     GOALS_PLANS("Goal Tree & Plans"),
     MEMORY_GRAPH("Memory Graph"),
@@ -122,6 +125,9 @@ fun AdminIntelligenceCenterScreen(viewModel: LabViewModel) {
         ) {
             when (activeTab) {
                 AdminSubTab.LIVE_MONITOR -> LiveNpcMonitorSection(viewModel, selectedNpcId)
+                AdminSubTab.CREATIVE_DESIGN -> CreativeDesignLabSection(viewModel, selectedNpcId)
+                AdminSubTab.SELF_DEV_CODE -> SelfDevAndDiffReviewSection(viewModel, selectedNpcId)
+                AdminSubTab.CIVILIZATION -> CivilizationEconomySection(viewModel, selectedNpcId)
                 AdminSubTab.REASONING_INTENTIONS -> ReasoningAndIntentionsSection(viewModel, selectedNpcId)
                 AdminSubTab.GOALS_PLANS -> GoalPlanSection(viewModel, selectedNpcId)
                 AdminSubTab.MEMORY_GRAPH -> MemoryGraphSection(viewModel, selectedNpcId)
@@ -140,8 +146,12 @@ private fun LiveNpcMonitorSection(viewModel: LabViewModel, selectedNpcId: String
     val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
     val perceptions by viewModel.npcPerceptions.collectAsStateWithLifecycle()
     val actionResults by viewModel.actionResults.collectAsStateWithLifecycle()
+    val personalities by viewModel.npcPersonalities.collectAsStateWithLifecycle()
 
     val agent = agents.firstOrNull { it.id == selectedNpcId }
+    val personality = remember(personalities, selectedNpcId) {
+        personalities.firstOrNull { it.npcId == selectedNpcId }
+    }
     val latestPerception = remember(perceptions, selectedNpcId) {
         perceptions.firstOrNull { it.npcId == selectedNpcId }
     }
@@ -174,6 +184,13 @@ private fun LiveNpcMonitorSection(viewModel: LabViewModel, selectedNpcId: String
                         style = MaterialTheme.typography.labelSmall,
                         color = ElectricAmber
                     )
+                    personality?.let { p ->
+                        Text(
+                            "Archetype=${p.archetype} · Home=${p.homeAssetId ?: "None"} · Vehicle=${p.drivingVehicleId ?: "On Foot"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CyberCyan
+                        )
+                    }
                     Text("Computational Thought: ${agent.activeThought}", style = MaterialTheme.typography.bodySmall)
                     Text("Active Hypothesis: ${agent.activeHypothesis}", style = MaterialTheme.typography.labelSmall, color = NeonEmerald)
                 }

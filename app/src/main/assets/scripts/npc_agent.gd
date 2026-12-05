@@ -22,6 +22,21 @@ var _speed_multiplier: float = 1.0
 var _weather_visibility_mult: float = 1.0
 var _weather_drain_mult: float = 1.0
 
+# Dynamic Body Morphology & Locomotion State (synchronized via Owner-Controlled Config)
+var body_chassis: String = "STANDARD_HUMANOID"
+var locomotion_style: String = "BIPEDAL_WALK"
+var height_scale: float = 1.0
+var torso_width_scale: float = 1.0
+var limb_length_scale: float = 1.0
+var head_scale: float = 1.0
+var stride_cadence: float = 1.0
+var _gait_phase: float = 0.0
+var _locomotion_speed_mult: float = 1.0
+var _locomotion_energy_mult: float = 1.0
+var _locomotion_stride_hz: float = 2.2
+var _locomotion_base_y: float = 0.90
+var _locomotion_turn_rate: float = 6.0
+
 var _waypoints: Array[Vector3] = [
 	Vector3(5.5, 0.9, 5.5),
 	Vector3(-5.5, 0.9, 5.5),
@@ -84,8 +99,52 @@ func apply_owner_approved_config(config: Dictionary) -> void:
 	sensor_range = clampf(float(config.get("sensorRange", sensor_range)), 2.0, 12.0)
 	curiosity_weight = clampf(float(config.get("curiosityWeight", curiosity_weight)), 0.05, 0.95)
 	exploration_bias = clampf(float(config.get("explorationBias", exploration_bias)), 0.0, 1.0)
+	var morph_variant = config.get("morphology", null)
+	if typeof(morph_variant) == TYPE_DICTIONARY:
+		var morph: Dictionary = morph_variant
+		body_chassis = str(morph.get("chassis", body_chassis))
+		locomotion_style = str(morph.get("locomotionStyle", locomotion_style))
+		height_scale = clampf(float(morph.get("heightScale", height_scale)), 0.65, 1.45)
+		torso_width_scale = clampf(float(morph.get("torsoWidthScale", torso_width_scale)), 0.65, 1.45)
+		limb_length_scale = clampf(float(morph.get("limbLengthScale", limb_length_scale)), 0.70, 1.40)
+		head_scale = clampf(float(morph.get("headScale", head_scale)), 0.75, 1.40)
+		stride_cadence = clampf(float(morph.get("strideCadence", stride_cadence)), 0.60, 1.80)
+		_apply_morphology_scale_and_gait()
 	if forward_ray != null:
 		forward_ray.target_position = Vector3(0, 0, -sensor_range)
+
+func _apply_morphology_scale_and_gait() -> void:
+	scale = Vector3(torso_width_scale, height_scale, torso_width_scale)
+	if locomotion_style == "SPRINT_STRIDE":
+		_locomotion_speed_mult = 1.38
+		_locomotion_energy_mult = 1.28
+		_locomotion_stride_hz = 3.8
+		_locomotion_base_y = 0.92
+		_locomotion_turn_rate = 4.8
+	elif locomotion_style == "STEALTH_CROUCH":
+		_locomotion_speed_mult = 0.72
+		_locomotion_energy_mult = 0.80
+		_locomotion_stride_hz = 1.8
+		_locomotion_base_y = 0.68
+		_locomotion_turn_rate = 7.6
+	elif locomotion_style == "HOVER_GLIDE":
+		_locomotion_speed_mult = 1.20
+		_locomotion_energy_mult = 1.12
+		_locomotion_stride_hz = 1.4
+		_locomotion_base_y = 1.16
+		_locomotion_turn_rate = 8.6
+	elif locomotion_style == "QUADRUPED_GAIT":
+		_locomotion_speed_mult = 1.14
+		_locomotion_energy_mult = 0.92
+		_locomotion_stride_hz = 3.2
+		_locomotion_base_y = 0.62
+		_locomotion_turn_rate = 7.2
+	else:
+		_locomotion_speed_mult = 1.0
+		_locomotion_energy_mult = 1.0
+		_locomotion_stride_hz = 2.2
+		_locomotion_base_y = 0.90
+		_locomotion_turn_rate = 6.0
 
 func set_halted(halted: bool) -> void:
 	halted_by_owner = halted
@@ -168,19 +227,22 @@ func _physics_process(delta: float) -> void:
 		if clearance < 2.2:
 			dir = dir.rotated(Vector3.UP, PI * 0.45)
 
-	var speed_mult: float = (0.15 if (active_action == "CONSERVE_ENERGY" and keep_ai_state) else 1.0) * _speed_multiplier
+	var speed_mult: float = (0.15 if (active_action == "CONSERVE_ENERGY" and keep_ai_state) else 1.0) * _speed_multiplier * _locomotion_speed_mult
 	velocity = dir * patrol_speed * speed_mult
 	move_and_slide()
 
+	_gait_phase = fmod(_gait_phase + _locomotion_stride_hz * stride_cadence * delta * TAU, TAU)
+	var bob: float = sin(_gait_phase) * 0.14 if locomotion_style == "HOVER_GLIDE" else absf(sin(_gait_phase)) * 0.06
 	global_position.x = clampf(global_position.x, -chamber_limit, chamber_limit)
+	global_position.y = clampf(_locomotion_base_y * height_scale + bob, 0.45, 1.85)
 	global_position.z = clampf(global_position.z, -chamber_limit, chamber_limit)
 
 	if velocity.length() > 0.1:
 		var target_yaw := atan2(-velocity.x, -velocity.z)
-		rotation.y = lerp_angle(rotation.y, target_yaw, clampf(delta * 6.0, 0.0, 1.0))
+		rotation.y = lerp_angle(rotation.y, target_yaw, clampf(delta * _locomotion_turn_rate, 0.0, 1.0))
 
 	var event_drain: float = -0.004 if active_world_event == "POWER_SAVE_DRIFT" else 0.0
-	energy = clampf(energy - delta * (0.004 * _weather_drain_mult + absf(event_drain)) * _speed_multiplier + (delta * 0.008 if nearest_dist < 1.8 else 0.0), 0.15, 1.0)
+	energy = clampf(energy - delta * (0.004 * _weather_drain_mult * _locomotion_energy_mult + absf(event_drain)) * _speed_multiplier + (delta * 0.008 if nearest_dist < 1.8 else 0.0), 0.15, 1.0)
 	if observer_attention_detected and tick_counter % 180 == 0:
 		observer_attention_detected = false
 

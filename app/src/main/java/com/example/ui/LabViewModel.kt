@@ -14,16 +14,22 @@ import com.example.ai.HybridAiRouter
 import com.example.ai.LocalNpcIntelligenceEngine
 import com.example.ai.NpcDialogueTurn
 import com.example.ai.SelfInspectionAnalysis
+import com.example.creation.AssetCategory
+import com.example.creation.CivilizationCoordinator
 import com.example.data.export.ResearchDataExchange
 import com.example.data.local.AdminInterventionEntity
 import com.example.data.local.AiResponseLogEntity
 import com.example.data.local.AwarenessExperimentEntity
 import com.example.data.local.CandidateEvaluationEntity
+import com.example.data.local.CodeArtifactProposalEntity
 import com.example.data.local.CodeInspectionRecordEntity
+import com.example.data.local.ConstructionTaskEntity
 import com.example.data.local.DecisionRecordEntity
+import com.example.data.local.EconomicTransactionEntity
 import com.example.data.local.ExperimentDefinitionEntity
 import com.example.data.local.ExperimentMetricEntity
 import com.example.data.local.ExperimentRunEntity
+import com.example.data.local.GeneratedAssetEntity
 import com.example.data.local.MemoryRelationEntity
 import com.example.data.local.MemoryRetrievalLogEntity
 import com.example.data.local.MemoryTier
@@ -35,13 +41,16 @@ import com.example.data.local.NpcIntentionEntity
 import com.example.data.local.NpcLearningRecordEntity
 import com.example.data.local.NpcMemoryEntity
 import com.example.data.local.NpcPerceptionEntity
+import com.example.data.local.NpcPersonalityProfileEntity
 import com.example.data.local.NpcPlanEntity
 import com.example.data.local.NpcPlanStepEntity
 import com.example.data.local.NpcProfileEntity
 import com.example.data.local.NpcRelationshipEntity
 import com.example.data.local.NpcSelfModelEntity
 import com.example.data.local.PrimarySnapshotEntity
+import com.example.data.local.ResourceInventoryEntity
 import com.example.data.local.SecurityAuditEntity
+import com.example.data.local.SettlementEntity
 import com.example.data.local.WorldSnapshotEntity
 import com.example.data.preferences.AppPreferencesDataStore
 import com.example.data.preferences.LabAppSettings
@@ -72,6 +81,7 @@ import com.example.simulation.MultiAgentMessage
 import com.example.simulation.MultiAgentWorldManager
 import com.example.simulation.NpcActionState
 import com.example.simulation.NpcBehaviorMode
+import com.example.simulation.NpcMorphologyConfig
 import com.example.simulation.NpcTelemetry
 import com.example.simulation.SandboxEngine
 import com.example.simulation.SandboxRunReport
@@ -126,6 +136,7 @@ class LabViewModel(
     private val database = MinazLabDatabase.getInstance(appContext)
     private val dao = database.labDao()
     private val advancedDao = database.advancedDao()
+    private val civilizationDao = database.civilizationDao()
     val preferences = AppPreferencesDataStore(appContext)
     private val memoryRepository = FiveMemoryRepository(dao, firestoreSync, advancedDao)
     private val localAi = LocalNpcIntelligenceEngine()
@@ -177,6 +188,17 @@ class LabViewModel(
         memoryRepository = memoryRepository,
         simStateRepository = simStateRepository,
         experimentManager = experimentManager
+    )
+    val civilizationCoordinator = CivilizationCoordinator(
+        context = appContext,
+        ownerUid = ownerUid,
+        civilizationDao = civilizationDao,
+        advancedDao = advancedDao,
+        securityController = securityController,
+        labEngine = labEngine,
+        multiAgentManager = multiAgentManager,
+        memoryRepository = memoryRepository,
+        goalPlanningEngine = goalPlanningEngine,
     )
 
     var godotPlugin: MinazGodotPlugin? = null
@@ -257,6 +279,22 @@ class LabViewModel(
     val memoryRetrievalLogs: StateFlow<List<MemoryRetrievalLogEntity>> = advancedDao.observeMemoryRetrievalLogs(ownerUid)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
     val worldSnapshots: StateFlow<List<WorldSnapshotEntity>> = advancedDao.observeWorldSnapshots(ownerUid)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    // Room v4 reactive flows for Autonomous Civilization, Creative 3D Design & Self-Dev
+    val npcPersonalities: StateFlow<List<NpcPersonalityProfileEntity>> = civilizationDao.observePersonalities(ownerUid)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+    val generatedAssets: StateFlow<List<GeneratedAssetEntity>> = civilizationDao.observeGeneratedAssets(ownerUid)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+    val resourceInventories: StateFlow<List<ResourceInventoryEntity>> = civilizationDao.observeInventories(ownerUid)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+    val economicTransactions: StateFlow<List<EconomicTransactionEntity>> = civilizationDao.observeTransactions(ownerUid)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+    val settlements: StateFlow<List<SettlementEntity>> = civilizationDao.observeSettlements(ownerUid)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+    val constructionTasks: StateFlow<List<ConstructionTaskEntity>> = civilizationDao.observeConstructionTasks(ownerUid)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+    val codeProposals: StateFlow<List<CodeArtifactProposalEntity>> = civilizationDao.observeCodeProposals(ownerUid)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     private val _lastExplainability = MutableStateFlow<DecisionExplainabilityBundle?>(null)
@@ -359,6 +397,7 @@ class LabViewModel(
                 multiAgentManager.restoreAgentsFromList(ownerUid, savedBundle.profiles)
             }
             multiAgentManager.ensureDefaultAgents(ownerUid, labEngine.telemetry.value)
+            civilizationCoordinator.initializeWorkspace()
             goalPlanningEngine.ensureDefaultGoalsAndPlan(
                 ownerUid, "npc_01", labEngine.telemetry.value, labEngine.primaryConfig.value
             )
@@ -399,9 +438,30 @@ class LabViewModel(
                         },
                         weather = tel.weatherType,
                     )
+                    civilizationCoordinator.stepPhysicsAndConstruction(0.16f * speed, godotPlugin)
                     tickCycle++
                     if (tickCycle % 25 == 0) {
                         runAutonomousCognitiveCycle(stimulus = null)
+                    }
+                    if (tickCycle % 45 == 0) {
+                        civilizationCoordinator.stepAutonomousCivilizationCycle(godotPlugin)
+                    }
+                    val currentPolicy = securityController.state.value.policy
+                    val needsEnvAdaptation = tel.weatherType != WeatherType.CLEAR ||
+                        tel.energy < 0.45f ||
+                        tel.raycastClearance < 2.4f ||
+                        tel.experimentMode == ExperimentMode.MODE_D_SELF_MODIFICATION
+                    if (tickCycle % 70 == 0 &&
+                        currentPolicy.allowNpcSafeAutoUpdate &&
+                        currentPolicy.allowSandboxSelfMod &&
+                        currentPolicy.canRunSimulation &&
+                        needsEnvAdaptation
+                    ) {
+                        runAutonomousSelfAdaptationInternal(
+                            reasonHint = null,
+                            targetModule = null,
+                            showOperationBanner = false,
+                        )
                     }
                     if (tickCycle % 120 == 0) {
                         adminCoordinator.saveWorldSnapshot(
@@ -648,17 +708,19 @@ class LabViewModel(
             )
 
             val actionSucceeded = currentTelemetry.raycastClearance >= 1.15f
-            learningEngine.recordOutcomeAndAdapt(
-                ownerUid = ownerUid,
-                npcId = "npc_01",
-                action = decision.chosenAction,
-                goalId = activeGoals.firstOrNull { it.status == "ACTIVE" }?.id,
-                stepId = null,
-                succeeded = actionSucceeded,
-                energyDelta = currentTelemetry.energy - 0.5f,
-                clearance = currentTelemetry.raycastClearance,
-                tickNumber = currentTelemetry.tickCount,
-            )
+            if (securityController.state.value.policy.allowAutonomousLearning) {
+                learningEngine.recordOutcomeAndAdapt(
+                    ownerUid = ownerUid,
+                    npcId = "npc_01",
+                    action = decision.chosenAction,
+                    goalId = activeGoals.firstOrNull { it.status == "ACTIVE" }?.id,
+                    stepId = null,
+                    succeeded = actionSucceeded,
+                    energyDelta = currentTelemetry.energy - 0.5f,
+                    clearance = currentTelemetry.raycastClearance,
+                    tickNumber = currentTelemetry.tickCount,
+                )
+            }
             goalPlanningEngine.advanceOrReplanProgress(
                 ownerUid = ownerUid,
                 npcId = "npc_01",
@@ -683,6 +745,11 @@ class LabViewModel(
                     position = currentTelemetry.position,
                     sourceTag = decision.providerUsed.name,
                     syncToCloud = appSettings.value.autoSyncCloudEnabled
+                )
+                memoryRepository.enforceRetentionCap(
+                    ownerUid = ownerUid,
+                    npcId = "npc_01",
+                    maxMemories = securityController.state.value.policy.resourceBudget.maxMemoriesPerNpc,
                 )
             }
             refreshSelfModelRecord()
@@ -868,6 +935,106 @@ class LabViewModel(
         }
     }
 
+    fun triggerAutonomousSelfAdaptation(reasonHint: String = "", targetModule: String? = null) {
+        activeTaskJob?.cancel()
+        activeTaskJob = viewModelScope.launch {
+            _operationState.value = OperationUiState.Busy("Evaluating NPC morphology, locomotion & safety bounds...")
+            runAutonomousSelfAdaptationInternal(
+                reasonHint = reasonHint.ifBlank { null },
+                targetModule = targetModule,
+                showOperationBanner = true,
+            )
+        }
+    }
+
+    private suspend fun runAutonomousSelfAdaptationInternal(
+        reasonHint: String?,
+        targetModule: String?,
+        showOperationBanner: Boolean,
+    ) {
+        sandboxEngine.runAutonomousSelfAdaptation(
+            ownerUid = ownerUid,
+            aiMode = _aiMode.value,
+            reasonHint = reasonHint,
+            godotPlugin = godotPlugin,
+            forceTargetModule = targetModule,
+        ).onSuccess { outcome ->
+            outcome.report?.let { _lastSandboxReport.value = it }
+            refreshInspectedFileIfOpen()
+            syncLatestSecurityAudit()
+            refreshSelfModelRecord()
+            if (showOperationBanner) {
+                _operationState.value = when {
+                    outcome.requiresOwnerPermission -> OperationUiState.Success(
+                        "Owner Permission Required: '${outcome.proposal.targetModule}' held in Approval Center."
+                    )
+                    outcome.appliedImmediately -> OperationUiState.Success(
+                        "NPC adapted: ${outcome.proposal.summary} (${outcome.editedFiles.size} live files updated)."
+                    )
+                    else -> OperationUiState.Success(
+                        "Adaptation benchmarked & queued for Owner approval."
+                    )
+                }
+            }
+        }.onFailure { err ->
+            syncLatestSecurityAudit()
+            if (showOperationBanner) {
+                _operationState.value = OperationUiState.Error(err.localizedMessage ?: "Self-adaptation failed")
+            }
+        }
+    }
+
+    fun submitSecurityPermissionRequest(
+        targetRule: String,
+        justification: String,
+        requestedModule: String = "security_policy_request.json",
+    ) {
+        if (targetRule.isBlank()) return
+        viewModelScope.launch {
+            _operationState.value = OperationUiState.Busy("Routing security request to Owner permission gate...")
+            sandboxEngine.submitSecurityPermissionRequest(
+                ownerUid = ownerUid,
+                targetRule = targetRule.trim(),
+                justification = justification.ifBlank { "NPC autonomous operational request" }.trim(),
+                requestedModule = requestedModule,
+            ).onSuccess { prop ->
+                syncLatestSecurityAudit()
+                _operationState.value = OperationUiState.Success(
+                    "Held for Owner Permission: '${prop.summary}' in Approval Center."
+                )
+            }.onFailure { err ->
+                syncLatestSecurityAudit()
+                _operationState.value = OperationUiState.Error(err.localizedMessage ?: "Permission request blocked")
+            }
+        }
+    }
+
+    fun applyOwnerMorphologyOverride(morphology: NpcMorphologyConfig) {
+        viewModelScope.launch {
+            _operationState.value = OperationUiState.Busy("Applying Owner morphology & gait update...")
+            sandboxEngine.applyOwnerMorphologyOverride(ownerUid, morphology, godotPlugin)
+                .onSuccess { snap ->
+                    refreshInspectedFileIfOpen()
+                    syncLatestSecurityAudit()
+                    refreshSelfModelRecord()
+                    _operationState.value = OperationUiState.Success(
+                        "Updated NPC morphology (${morphology.chassis.label}) · Snapshot v${snap.versionNumber}."
+                    )
+                }
+                .onFailure { err ->
+                    syncLatestSecurityAudit()
+                    _operationState.value = OperationUiState.Error(err.localizedMessage ?: "Morphology update failed")
+                }
+        }
+    }
+
+    private fun refreshInspectedFileIfOpen() {
+        val currentPath = _inspectedFile.value?.path ?: return
+        sourceInspector.readSourceFile(currentPath).onSuccess { updated ->
+            _inspectedFile.value = updated
+        }
+    }
+
     fun runAutonomousSandbox(goalHint: String) {
         activeTaskJob?.cancel()
         activeTaskJob = viewModelScope.launch {
@@ -897,6 +1064,7 @@ class LabViewModel(
         viewModelScope.launch {
             _operationState.value = OperationUiState.Busy("Validating custom modification candidate...")
             val current = labEngine.primaryConfig.value
+            val morph = current.morphology.clamped()
             val mutation = ModificationFirewall.CandidateMutation(
                 targetModule = targetModule,
                 patrolSpeed = patrolSpeed,
@@ -905,6 +1073,11 @@ class LabViewModel(
                 reflectionIntervalSec = current.reflectionIntervalSec,
                 explorationBias = current.explorationBias,
                 behaviorRuleCode = behaviorRuleCode,
+                heightScale = morph.heightScale,
+                torsoWidthScale = morph.torsoWidthScale,
+                limbLengthScale = morph.limbLengthScale,
+                headScale = morph.headScale,
+                strideCadence = morph.strideCadence,
             )
             val verdict = securityController.evaluateCandidateMutation(mutation, forSandbox = true)
             val candidateConfig = current.copy(
@@ -914,18 +1087,31 @@ class LabViewModel(
                 behaviorRuleCode = verdict.normalizedCode.ifBlank { behaviorRuleCode }
             )
             val now = System.currentTimeMillis()
+            val isSecurityScope = verdict.scope == ModificationFirewall.ModificationScope.SECURITY_PERMISSION_REQUIRED
             val prop = ModificationProposalEntity(
                 id = "prop_${UUID.randomUUID().toString().replace("-", "").take(12)}",
                 ownerUid = ownerUid,
-                mode = if (verdict.passed) "PRIMARY_CANDIDATE" else "AUTONOMOUS_SANDBOX",
+                mode = when {
+                    !verdict.passed -> "AUTONOMOUS_SANDBOX"
+                    isSecurityScope -> "SECURITY_PERMISSION_REQUEST"
+                    else -> "PRIMARY_CANDIDATE"
+                },
                 targetModule = targetModule,
-                summary = "Custom code laboratory candidate for $targetModule",
+                summary = if (isSecurityScope) {
+                    "Security Permission Request on $targetModule"
+                } else {
+                    "Custom code laboratory candidate for $targetModule"
+                },
                 diffPayload = "patrolSpeed=${"%.2f".format(patrolSpeed)}, sensorRange=${"%.1f".format(sensorRange)}, curiosity=${"%.2f".format(curiosityWeight)}\n$behaviorRuleCode",
                 proposedConfigJson = candidateConfig.toJson(),
                 firewallPassed = verdict.passed,
-                firewallNotes = if (verdict.passed) "Firewall cleared" else verdict.violations.joinToString("; "),
+                firewallNotes = when {
+                    !verdict.passed -> verdict.violations.joinToString("; ")
+                    isSecurityScope -> "Security-scoped modification — requires explicit Owner approval."
+                    else -> "Firewall cleared"
+                },
                 sandboxFitness = if (verdict.passed) 0.86 else 0.0,
-                sandboxTicksExecuted = if (verdict.passed) 120 else 0,
+                sandboxTicksExecuted = if (verdict.passed && !isSecurityScope) 120 else 0,
                 status = if (verdict.passed) "PENDING_OWNER" else "REJECTED",
                 ownerSignature = null,
                 createdAtMs = now,
@@ -935,7 +1121,9 @@ class LabViewModel(
             firestoreSync.createProposal(prop)
             syncLatestSecurityAudit()
             _operationState.value = if (verdict.passed) {
-                OperationUiState.Success("Candidate passed firewall and entered Owner Approval queue.")
+                OperationUiState.Success(
+                    if (isSecurityScope) "Security modification held for Owner Permission." else "Candidate passed firewall and entered Owner Approval queue."
+                )
             } else {
                 OperationUiState.Error("Firewall rejected candidate: ${prop.firewallNotes}")
             }
@@ -960,9 +1148,10 @@ class LabViewModel(
             _operationState.value = OperationUiState.Busy("Signing & promoting primary config...")
             sandboxEngine.approveAndPromoteProposal(ownerUid, proposalId, godotPlugin)
                 .onSuccess { snap ->
+                    refreshInspectedFileIfOpen()
                     syncLatestSecurityAudit()
                     refreshSelfModelRecord()
-                    _operationState.value = OperationUiState.Success("Owner promoted Primary v${snap.versionNumber}.")
+                    _operationState.value = OperationUiState.Success("Owner signed & promoted Primary v${snap.versionNumber}.")
                 }
                 .onFailure { err ->
                     syncLatestSecurityAudit()
@@ -989,6 +1178,7 @@ class LabViewModel(
             _operationState.value = OperationUiState.Busy("Rolling back primary simulation...")
             sandboxEngine.rollbackToSnapshot(ownerUid, snapshotId, godotPlugin)
                 .onSuccess { snap ->
+                    refreshInspectedFileIfOpen()
                     syncLatestSecurityAudit()
                     refreshSelfModelRecord()
                     _operationState.value = OperationUiState.Success("Rolled back primary simulation to v${snap.versionNumber}.")
@@ -1112,6 +1302,54 @@ class LabViewModel(
         }
     }
 
+    fun setNpcSafeAutoUpdateAllowed(allowed: Boolean) {
+        viewModelScope.launch {
+            val event = securityController.setNpcSafeAutoUpdateAllowed(ownerUid, allowed)
+            persistAuditEntry(event)
+            firestoreSync.syncPolicyUpdate(securityController.state.value.policy)
+        }
+    }
+
+    fun setAutonomousWorldModsAllowed(allowed: Boolean) {
+        viewModelScope.launch {
+            val event = securityController.setAutonomousWorldModsAllowed(ownerUid, allowed)
+            persistAuditEntry(event)
+            firestoreSync.syncPolicyUpdate(securityController.state.value.policy)
+        }
+    }
+
+    fun setAssetCreationAllowed(allowed: Boolean) {
+        viewModelScope.launch {
+            val event = securityController.setAssetCreationAllowed(ownerUid, allowed)
+            persistAuditEntry(event)
+            firestoreSync.syncPolicyUpdate(securityController.state.value.policy)
+        }
+    }
+
+    fun setCodeGenerationAllowed(allowed: Boolean) {
+        viewModelScope.launch {
+            val event = securityController.setCodeGenerationAllowed(ownerUid, allowed)
+            persistAuditEntry(event)
+            firestoreSync.syncPolicyUpdate(securityController.state.value.policy)
+        }
+    }
+
+    fun setCodePromotionAllowed(allowed: Boolean) {
+        viewModelScope.launch {
+            val event = securityController.setCodePromotionAllowed(ownerUid, allowed)
+            persistAuditEntry(event)
+            firestoreSync.syncPolicyUpdate(securityController.state.value.policy)
+        }
+    }
+
+    fun setAutonomousLearningAllowed(allowed: Boolean) {
+        viewModelScope.launch {
+            val event = securityController.setAutonomousLearningAllowed(ownerUid, allowed)
+            persistAuditEntry(event)
+            firestoreSync.syncPolicyUpdate(securityController.state.value.policy)
+        }
+    }
+
     fun triggerObserverShift() {
         labEngine.triggerObserverFocusShift()
         godotPlugin?.emitObserverFocusShift(2.8f, -3.2f)
@@ -1201,6 +1439,7 @@ class LabViewModel(
         labEngine.stepSimulation(0.16f)
         viewModelScope.launch {
             multiAgentManager.syncPrimaryTelemetryToProfile(ownerUid, labEngine.telemetry.value)
+            civilizationCoordinator.stepPhysicsAndConstruction(0.16f, godotPlugin)
         }
     }
 
@@ -1208,6 +1447,7 @@ class LabViewModel(
         labEngine.stepBatchTicks(count, 0.16f)
         viewModelScope.launch {
             multiAgentManager.syncPrimaryTelemetryToProfile(ownerUid, labEngine.telemetry.value)
+            civilizationCoordinator.stepPhysicsAndConstruction(0.16f * count, godotPlugin)
             _operationState.value = OperationUiState.Success("Stepped +$count deterministic ticks.")
         }
     }
@@ -1466,6 +1706,169 @@ class LabViewModel(
                 }
                 .onFailure { err ->
                     _operationState.value = OperationUiState.Error(err.localizedMessage ?: "Trial blocked")
+                }
+        }
+    }
+
+    // --- Autonomous Civilization, Procedural 3D Creation & Self-Development ---
+
+    fun fabricateAsset(npcId: String, category: AssetCategory, objective: String) {
+        viewModelScope.launch {
+            _operationState.value = OperationUiState.Busy("Generating 3D ${category.label} design candidates...")
+            civilizationCoordinator.triggerDesignAndBuild(npcId, category, objective)
+                .onSuccess { asset ->
+                    civilizationCoordinator.syncCreationsToEngines(godotPlugin, forceEmit = true)
+                    syncLatestSecurityAudit()
+                    _operationState.value = OperationUiState.Success(
+                        "Fabricated ${asset.title} (novelty=${"%.2f".format(asset.noveltyScore)}, integrity=${"%.2f".format(asset.integrityScore)})."
+                    )
+                }
+                .onFailure { err ->
+                    syncLatestSecurityAudit()
+                    _operationState.value = OperationUiState.Error(err.localizedMessage ?: "Creation failed")
+                }
+        }
+    }
+
+    fun toggleVehicleDriver(assetId: String, npcId: String) {
+        viewModelScope.launch {
+            val updated = civilizationCoordinator.worldCreationEngine.toggleVehicleDriver(ownerUid, assetId, npcId)
+            if (updated != null) {
+                if (updated.driverNpcId != null) {
+                    civilizationCoordinator.personalityEngine.bindHomeAndVehicle(ownerUid, npcId, null, updated.id)
+                }
+                civilizationCoordinator.syncCreationsToEngines(godotPlugin, forceEmit = true)
+                _operationState.value = OperationUiState.Success(
+                    if (updated.driverNpcId != null) "$npcId driving ${updated.title}." else "Parked ${updated.title}."
+                )
+            } else {
+                _operationState.value = OperationUiState.Error("Vehicle $assetId unavailable.")
+            }
+        }
+    }
+
+    fun repairAsset(assetId: String, actorId: String) {
+        viewModelScope.launch {
+            civilizationCoordinator.worldCreationEngine.repairAndRefuelAsset(ownerUid, assetId, actorId)
+                .onSuccess { repaired ->
+                    civilizationCoordinator.syncCreationsToEngines(godotPlugin, forceEmit = true)
+                    _operationState.value = OperationUiState.Success("Repaired & refueled ${repaired.title}.")
+                }
+                .onFailure { err ->
+                    _operationState.value = OperationUiState.Error(err.localizedMessage ?: "Repair failed")
+                }
+        }
+    }
+
+    fun redesignAsset(assetId: String) {
+        viewModelScope.launch {
+            _operationState.value = OperationUiState.Busy("Iterating 3D design parameters...")
+            civilizationCoordinator.worldCreationEngine.redesignAsset(
+                ownerUid = ownerUid,
+                assetId = assetId,
+                buildings = labEngine.cityBuildings,
+                pillars = labEngine.pillarPositions,
+                restrictedZones = labEngine.worldZones.filter {
+                    it.type == com.example.simulation.WorldZoneType.RESTRICTED
+                },
+            ).onSuccess { redesigned ->
+                civilizationCoordinator.syncCreationsToEngines(godotPlugin, forceEmit = true)
+                syncLatestSecurityAudit()
+                _operationState.value = OperationUiState.Success("Redesigned ${redesigned.title} v${redesigned.version}.")
+            }.onFailure { err ->
+                syncLatestSecurityAudit()
+                _operationState.value = OperationUiState.Error(err.localizedMessage ?: "Redesign failed")
+            }
+        }
+    }
+
+    fun runSelfDevSandboxCycle(npcId: String, customObjective: String) {
+        viewModelScope.launch {
+            _operationState.value = OperationUiState.Busy("Generating sandbox GDScript module & running 4-case test suite...")
+            civilizationCoordinator.runManualSelfDevCycle(npcId, customObjective.ifBlank { null })
+                .onSuccess { prop ->
+                    syncLatestSecurityAudit()
+                    _operationState.value = OperationUiState.Success(
+                        "Sandbox module '${prop.targetFilePath}': ${prop.testPassedCount}/${prop.testTotalCount} tests passed."
+                    )
+                }
+                .onFailure { err ->
+                    syncLatestSecurityAudit()
+                    _operationState.value = OperationUiState.Error(err.localizedMessage ?: "Sandbox codegen blocked")
+                }
+        }
+    }
+
+    fun approveCodeArtifact(proposalId: String) {
+        viewModelScope.launch {
+            civilizationCoordinator.approveCodeArtifact(proposalId)
+                .onSuccess { prop ->
+                    syncLatestSecurityAudit()
+                    _operationState.value = OperationUiState.Success(
+                        "Owner HMAC-promoted '${prop.targetFilePath}' to primary_modules/."
+                    )
+                }
+                .onFailure { err ->
+                    syncLatestSecurityAudit()
+                    _operationState.value = OperationUiState.Error(err.localizedMessage ?: "Promotion blocked")
+                }
+        }
+    }
+
+    fun rejectCodeArtifact(proposalId: String, reason: String) {
+        viewModelScope.launch {
+            civilizationCoordinator.rejectCodeArtifact(proposalId, reason)
+            syncLatestSecurityAudit()
+            _operationState.value = OperationUiState.Success("Rejected code artifact proposal $proposalId.")
+        }
+    }
+
+    fun rollbackCodeArtifact(proposalId: String, reason: String) {
+        viewModelScope.launch {
+            civilizationCoordinator.rollbackCodeArtifact(proposalId, reason)
+                .onSuccess { prop ->
+                    syncLatestSecurityAudit()
+                    _operationState.value = OperationUiState.Success("Rolled back '${prop.targetFilePath}'.")
+                }
+                .onFailure { err ->
+                    syncLatestSecurityAudit()
+                    _operationState.value = OperationUiState.Error(err.localizedMessage ?: "Rollback failed")
+                }
+        }
+    }
+
+    fun harvestResourcesForNpc(npcId: String) {
+        viewModelScope.launch {
+            civilizationCoordinator.harvestForNpc(npcId)
+            _operationState.value = OperationUiState.Success("$npcId harvested sector resources.")
+        }
+    }
+
+    fun foundSettlementForNpc(npcId: String, name: String) {
+        viewModelScope.launch {
+            civilizationCoordinator.foundSettlementForNpc(npcId, name)
+                .onSuccess { stl ->
+                    civilizationCoordinator.syncCreationsToEngines(godotPlugin, forceEmit = true)
+                    syncLatestSecurityAudit()
+                    _operationState.value = OperationUiState.Success("Settlement '${stl.name}' active.")
+                }
+                .onFailure { err ->
+                    syncLatestSecurityAudit()
+                    _operationState.value = OperationUiState.Error(err.localizedMessage ?: "Settlement action blocked")
+                }
+        }
+    }
+
+    fun executeNpcTrade(sellerId: String, buyerId: String, resourceType: String, amount: Double, unitPrice: Double) {
+        viewModelScope.launch {
+            civilizationCoordinator.executeTrade(sellerId, buyerId, resourceType, amount, unitPrice)
+                .onSuccess { tx ->
+                    syncLatestSecurityAudit()
+                    _operationState.value = OperationUiState.Success(tx.summary)
+                }
+                .onFailure { err ->
+                    syncLatestSecurityAudit()
+                    _operationState.value = OperationUiState.Error(err.localizedMessage ?: "Trade failed")
                 }
         }
     }
